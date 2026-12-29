@@ -31,6 +31,7 @@ export function Anos() {
     return { linhasPorMes, invs: [...invs.values()].sort((a, b) => a.nome.localeCompare(b.nome)), cats: [...cats, ...new Set(extraCats)] }
   }, [base, ix, ano, ra])
 
+  const todos = useMemo(() => anos.map((a) => resumoAno(base, ix, a)).reverse(), [anos, base, ix])
   const patr = useMemo(() => ra.meses.map((m) => patrimonioEm(base, ix, ano, m.mes)), [base, ix, ano, ra])
 
   return (
@@ -41,7 +42,7 @@ export function Anos() {
           {anos.map((a) => <button key={a} role="tab" aria-selected={a === ano} onClick={() => irPara(a, null)} className={`rounded-md px-3 py-1 text-sm font-medium ${a === ano ? 'bg-renda text-white' : 'bg-surface-2 text-ink hover:bg-renda/15'}`}>{a}</button>)}
         </div>
         <button className="btn-ghost !px-2 !py-1" onClick={() => idx < anos.length - 1 && irPara(anos[idx + 1], null)} disabled={idx >= anos.length - 1} aria-label="Próximo ano">›</button>
-        <Link to={`/patrimonio/atualizar?ano=${ano}${mes ? `&mes=${mes}` : ''}`} className="btn-primary ml-auto !py-1">Atualizar mês</Link>
+        <Link to={`/patrimonio/atualizar?ano=${ano}${mes ? `&mes=${mes}` : ''}`} className="btn-ghost ml-auto !py-1">{mes ? 'Corrigir este mês' : 'Fechar mês'}</Link>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
@@ -78,7 +79,7 @@ export function Anos() {
                   <td className="text-right"><Valor v={m.resultado} sinal vazio="—" /></td>
                   <td className="text-right tnum text-xs">{m.rentabilidade != null ? fmtPct2(m.rentabilidade) : '—'}</td>
                   <td className="text-right"><Valor v={patr[i].bruto != null && (patr[i].cobertura.bens || patr[i].cobertura.contas || patr[i].cobertura.dividas) ? patr[i].liquido : null} vazio="—" /></td>
-                  <td><Tag s={m.situacao} title={m.pendencias.join('; ')} />{m.fechamento && <> <Tag s={m.fechamento.status} /></>}</td>
+                  <td>{m.situacao === 'completo' ? <span className="text-muted text-xs">{m.fechamento?.status === 'rascunho' ? 'rascunho' : 'fechado'}</span> : m.situacao === 'sem_registros' ? <span className="text-muted text-xs">—</span> : <Tag s={m.situacao} title={m.pendencias.join('; ')} />}</td>
                 </tr>
               ))}
             </tbody>
@@ -125,6 +126,15 @@ export function Anos() {
       </Card>
 
       {mes ? <MesDetalhe ano={ano} mes={mes} resumo={ra.meses[mes - 1]} linhas={tabela.linhasPorMes[mes - 1]} onAtivo={setAtivoAberto} /> : <Aviso>Selecione um mês acima para ver os ativos que você possuía, saldos, aplicações e resgates.</Aviso>}
+
+      <Card title="Todos os anos">
+        <div className="overflow-x-auto"><table className="data">
+          <thead><tr><th>Ano</th><th className="text-right">Carteira no fim</th><th className="text-right">Aportes</th><th className="text-right">Resgates</th><th className="text-right">Proventos</th><th className="text-right">Rendeu</th><th className="text-right">Rentabilidade</th></tr></thead>
+          <tbody>{todos.map((r) => (
+            <tr key={r.ano} className={r.ano === ano ? 'font-semibold' : ''}><td><button className="underline decoration-dotted" onClick={() => irPara(r.ano, null)}>{r.ano}</button></td><td className="text-right"><Valor v={r.carteiraFim?.valor} /></td><td className="text-right"><Valor v={r.aportes || null} /></td><td className="text-right"><Valor v={r.resgates || null} /></td><td className="text-right"><Valor v={r.proventos || null} /></td><td className="text-right"><Valor v={r.resultado} sinal /></td>
+              <td className="text-right tnum">{r.rentabilidade != null ? fmtPct2(r.rentabilidade) : <span className="text-muted">{r.mesesComResultado ? `${r.mesesComResultado} de 12 meses` : '—'}</span>}</td></tr>))}</tbody>
+        </table></div>
+      </Card>
 
       {ativoAberto && <AtivoDetalhe inv={ativoAberto} onFechar={() => setAtivoAberto(null)} />}
     </div>

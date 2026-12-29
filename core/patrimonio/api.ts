@@ -82,6 +82,7 @@ export function atualizar({ t, id, item: corpoBruto }: { t: string; id: string; 
   if (erros.length) errosDeValidacao(erros)
   try {
     return transacao(() => {
+      if (n === 'movimentacoes') refletirNoFinancas(atual as unknown as Movimentacao, item as unknown as Movimentacao)
       const r = salvar<Obj>(n!, item)
       // salvar sem mudar nada não é uma correção: fica fora do histórico
       if (iguais(atual!, r)) return r
@@ -129,6 +130,19 @@ export function remover({ t, id, motivo }: { t: string; id: string; motivo?: str
     registrarAlteracao({ entidade: n!, entidadeId: id, descricao: `Exclusão de ${n}`, antes: atual!, depois: null, motivo: motivo ?? null, periodosAfetados: [periodoDe(atual!)].filter((x): x is string => !!x) })
   })
   return { ok: true as const }
+}
+
+/**
+ * Mudança de valor, data ou sentido numa movimentação já ligada ao Finanças. Se o lançamento nasceu dela, ele
+ * acompanha; se foi digitado lá, a mudança tem de ser feita lá (senão a próxima sincronização a desfaria).
+ */
+function refletirNoFinancas(antes: Movimentacao | null, m: Movimentacao) {
+  if (!antes?.financasId || m.valor == null || !m.data) return
+  if (antes.valor === m.valor && antes.data === m.data && ENTRADAS.includes(antes.tipo) === ENTRADAS.includes(m.tipo)) return
+  const l = (financas.lancamentos() as Lancamento[]).find((x) => x.id === antes.financasId)
+  if (!l) return
+  if (l.origem !== `patrimonio:${m.id}`) erro('Esta movimentação está ligada a um lançamento do Finanças. Altere o lançamento lá, e ela acompanha.')
+  financas.semAviso(() => financas.atualizarLanc({ id: l.id, input: { ...l, valor: m.valor!, data: m.data!, ano: undefined, mes: undefined, tipo: ENTRADAS.includes(m.tipo) ? 'investimento' : 'resgate' } }))
 }
 
 function iguais(a: Obj, b: Obj): boolean {
@@ -229,6 +243,7 @@ export function fechamento(c: FechamentoCorpo) {
       for (const m of c.movimentacoes) {
         const it = normalizar('movimentacoes', { ...m, id: m.id || newId('mov'), origem: m.origem ?? 'manual' })
         const e = validarComReferencias('movimentacoes', it); if (e.length) { erros.push(...e); continue }
+        refletirNoFinancas(obter<Movimentacao>('movimentacoes', it.id as string), it as unknown as Movimentacao)
         salvar('movimentacoes', it); nMov++
       }
       for (const enc of c.encerrar ?? []) {

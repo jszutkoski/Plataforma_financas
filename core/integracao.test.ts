@@ -63,6 +63,16 @@ test('lançar a partir do Patrimônio não cria movimentação repetida; excluir
   assert.ok(!fin.lancamentos().some((l) => l.id === financasId))
 })
 
+test('corrigir aqui uma movimentação enviada ao Finanças corrige o lançamento; a que foi digitada lá é recusada', () => {
+  const m = pat.criar({ t: 'movimentacoes', item: { investimentoId: reserva.id, tipo: 'resgate', data: '2026-12-05', valor: 70, origemRecurso: 'externo' } }) as { id: string }
+  const { financasId } = pat.financasLancamento({ movimentacaoId: m.id })
+  pat.atualizar({ t: 'movimentacoes', id: m.id, item: { valor: 75 } })
+  assert.equal(fin.lancamentos().find((l) => l.id === financasId)?.valor, 75)
+  assert.deepEqual(pat.sincronizar(), { criadas: 0, atualizadas: 0, removidas: 0 })
+  assert.throws(() => pat.atualizar({ t: 'movimentacoes', id: `mov-fin-${deNovembro.id}`, item: { valor: 1 } }), /Altere o lançamento lá/)
+  pat.remover({ t: 'movimentacoes', id: m.id })
+})
+
 test('com dúvida sobre o investimento, pergunta em vez de adivinhar', () => {
   const a = pat.criar({ t: 'investimentos', item: { nome: 'CDB A', categoria: 'RendaFixa', situacao: 'ativo' } }) as { id: string }
   pat.criar({ t: 'investimentos', item: { nome: 'CDB B', categoria: 'RendaFixa', situacao: 'ativo' } })

@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useStore } from '@pat/lib/store'
 import { api, type FechamentoCorpo } from '@pat/lib/api'
-import { Card, Valor, Tag, Campo, Aviso, Modal, Confirm } from '@pat/components/ui'
+import { Valor, Campo, Aviso, Modal, Confirm } from '@pat/components/ui'
 import { InvestimentoForm } from '@pat/components/InvestimentoForm'
-import { fmtBRL, fmtData, fmtMesAno, fmtQtd, nomeMes, parseValorBR } from '@pat/lib/format'
-import { CATEGORIA_LABEL, MESES, chaveMes, mesAnterior, mesSeguinte, type Investimento, type Movimentacao, type OrigemRecurso } from '@pat-shared/types'
-import { resumoMes, saldoCarteira, vigenteNoMes, quantidadeAte, contaVigente, dividaVigente } from '@pat-shared/calc'
+import { fmtBRL, fmtData, fmtMesAno, fmtPct2, fmtQtd, nomeMes, parseValorBR } from '@pat/lib/format'
+import { CATEGORIAS_COM_QUANTIDADE, MESES, TIPOS_ENTRADA, TIPOS_SAIDA, TIPO_MOV_LABEL, chaveMes, mesAnterior, mesSeguinte, type Investimento, type Movimentacao, type OrigemRecurso } from '@pat-shared/types'
+import { listaMeses, rendimentoIncomum, resumoMes, saldoCarteira, vigenteNoMes, quantidadeAte, contaVigente, dividaVigente } from '@pat-shared/calc'
 
 interface Linha {
   inv: Investimento
@@ -17,20 +17,27 @@ const ultimoDia = (a: number, m: number) => `${chaveMes(a, m)}-${String(new Date
 const idMov = (a: number, m: number, inv: string, tipo: string) => `mov-fech-${a}-${String(m).padStart(2, '0')}-${inv}-${tipo}`
 const num = (s: string): number | null => (s.trim() === '' ? null : parseValorBR(s))
 const str = (v: number | null | undefined): string => (v == null ? '' : v.toLocaleString('pt-BR', { maximumFractionDigits: 8 }))
+const r2 = (v: number) => Math.round(v * 100) / 100
+/** + entrou no investimento, − saiu */
+const sentido = (m: Movimentacao) => (m.valor == null || m.situacao === 'pendente' ? 0 : TIPOS_ENTRADA.includes(m.tipo) ? m.valor : TIPOS_SAIDA.includes(m.tipo) ? -m.valor : 0)
 
+/**
+ * Fechar o mês: o saldo de cada ativo. Aportes e resgates já vieram do Finanças; o rendimento é a conta que sobra.
+ * O aporte líquido é sempre calculado das movimentações, então não há dois campos para o mesmo número.
+ */
 export function AtualizarMes() {
   const { base, ix, ultimo, recarregar, aviso, anos } = useStore()
+  const nav = useNavigate()
   const [params, setParams] = useSearchParams()
   const proximo = ultimo ? mesSeguinte(ultimo[0], ultimo[1]) : [new Date().getFullYear(), new Date().getMonth() + 1]
   const ano = Number(params.get('ano')) || proximo[0]
   const mes = Number(params.get('mes')) || proximo[1]
-  const irPara = (a: number, m: number) => { const p = new URLSearchParams(); p.set('ano', String(a)); p.set('mes', String(m)); setParams(p) }
+  const irPara = (a: number, m: number) => setParams(new URLSearchParams({ ano: String(a), mes: String(m) }))
   const k = chaveMes(ano, mes)
   const [aa, ma] = mesAnterior(ano, mes)
 
   const fech = ix.fechamentos.get(k) ?? null
   const fluxo = ix.fluxos.get(k) ?? null
-  const rm = useMemo(() => resumoMes(base, ix, ano, mes), [base, ix, ano, mes])
   const ant = useMemo(() => saldoCarteira(base, ix, aa, ma), [base, ix, aa, ma])
   const consol = ix.consCarteira.get(k) ?? null
   // contas e dívidas que existiam neste mês (inclusive as encerradas/quitadas depois)
@@ -38,10 +45,9 @@ export function AtualizarMes() {
   const dividasDoMes = base.dividas.filter((d) => dividaVigente(base, d, ano, mes))
 
   const [linhas, setLinhas] = useState<Linha[]>([])
+  const [abertas, setAbertas] = useState<Set<string>>(new Set())
   const [totalCarteira, setTotalCarteira] = useState('')
-  const [aportesLiq, setAportesLiq] = useState('')
-  const [proventosCons, setProventosCons] = useState('')
-  const [movsConf, setMovsConf] = useState(false)
+  const [aporteTotal, setAporteTotal] = useState('')
   const [obs, setObs] = useState('')
   const [contas, setContas] = useState<Record<string, string>>({})
   const [dividas, setDividas] = useState<Record<string, string>>({})
@@ -49,7 +55,6 @@ export function AtualizarMes() {
   const [novoInv, setNovoInv] = useState(false)
   const [confirmar, setConfirmar] = useState(false)
   const [salvando, setSalvando] = useState(false)
-  const [excluir, setExcluir] = useState<string[]>([])
 
   // monta as linhas: ativos vigentes (não encerrados antes do mês) + ativos com posição/movimentação no mês
   useEffect(() => {
@@ -58,8 +63,7 @@ export function AtualizarMes() {
       const temPos = ix.posPorInv.get(inv.id)?.has(k)
       const temMov = (ix.movPorMes.get(k) ?? []).some((m) => m.investimentoId === inv.id)
       const vig = vigenteNoMes(ix, inv, ano, mes) && inv.situacao !== 'encerrado'
-      const encerradoNoMes = inv.dataEncerramento?.slice(0, 7) === k
-      if (temPos || temMov || vig || encerradoNoMes) ids.add(inv.id)
+      if (temPos || temMov || vig || inv.dataEncerramento?.slice(0, 7) === k) ids.add(inv.id)
     }
     const movDo = (inv: string, tipo: string) => base.movimentacoes.find((m) => m.id === idMov(ano, mes, inv, tipo))
     setLinhas([...ids].map((id) => {
@@ -68,39 +72,43 @@ export function AtualizarMes() {
       const ap = movDo(id, 'aplicacao'), re = movDo(id, 'resgate'), pr = movDo(id, 'provento')
       return { inv, saldo: str(p?.saldo), quantidade: str(p?.quantidade), aplicacao: str(ap?.valor), resgate: str(re?.valor), provento: str(pr?.valor), origemRecurso: ap?.origemRecurso ?? re?.origemRecurso ?? 'externo', encerrar: inv.dataEncerramento?.slice(0, 7) === k, obs: p?.observacoes ?? '', dataPosicao: p?.dataPosicao ?? ultimoDia(ano, mes) }
     }).sort((x, y) => x.inv.categoria.localeCompare(y.inv.categoria) || x.inv.nome.localeCompare(y.inv.nome)))
+    setAbertas(new Set())
     setTotalCarteira(consol && consol.origem === 'manual' ? str(consol.saldo) : '')
-    setAportesLiq(fluxo?.aportesLiquidos != null ? str(fluxo.aportesLiquidos) : '')
-    setProventosCons(fluxo?.proventos != null ? str(fluxo.proventos) : '')
-    setMovsConf(fech?.movimentacoesConfirmadas ?? false)
+    setAporteTotal(fluxo?.aportesLiquidos != null ? str(fluxo.aportesLiquidos) : '')
     setObs(fech?.observacoes ?? '')
-    const c: Record<string, string> = {}
-    for (const ct of base.contas) { const s = base.saldosConta.find((s) => s.contaId === ct.id && s.ano === ano && s.mes === mes); c[ct.id] = str(s?.saldo) }
-    setContas(c)
-    const d: Record<string, string> = {}
-    for (const dv of base.dividas) { const s = base.saldosDivida.find((s) => s.dividaId === dv.id && s.ano === ano && s.mes === mes); d[dv.id] = str(s?.saldoDevedor) }
-    setDividas(d)
-    setExcluir([])
+    setContas(Object.fromEntries(base.contas.map((ct) => [ct.id, str(base.saldosConta.find((s) => s.contaId === ct.id && s.ano === ano && s.mes === mes)?.saldo)])))
+    setDividas(Object.fromEntries(base.dividas.map((dv) => [dv.id, str(base.saldosDivida.find((s) => s.dividaId === dv.id && s.ano === ano && s.mes === mes)?.saldoDevedor)])))
   }, [base, ix, k, ano, mes, consol, fluxo, fech])
 
   const setL = (id: string, patch: Partial<Linha>) => setLinhas((ls) => ls.map((l) => (l.inv.id === id ? { ...l, ...patch } : l)))
-  const outrasMovs = (inv: string): Movimentacao[] => (ix.movPorMes.get(k) ?? []).filter((m) => m.investimentoId === inv && !m.id.startsWith(`mov-fech-${ano}-${String(mes).padStart(2, '0')}-`) && !excluir.includes(m.id))
+  const prefixoFech = `mov-fech-${ano}-${String(mes).padStart(2, '0')}-`
+  /** movimentações do mês que não foram digitadas nesta tela: as do Finanças e as detalhadas em Movimentações */
+  const registradas = (inv: string): Movimentacao[] => (ix.movPorMes.get(k) ?? []).filter((m) => m.investimentoId === inv && !m.id.startsWith(prefixoFech))
+  const digitado = (l: Linha) => (num(l.aplicacao) ?? 0) - (num(l.resgate) ?? 0)
+  const antesDe = (l: Linha) => ix.posPorInv.get(l.inv.id)?.get(chaveMes(aa, ma))?.saldo ?? null
+
+  // aporte do mês informado só no total (dados importados, sem movimentações): continua editável, mas só nesse caso
+  const externasRegistradas = (ix.movPorMes.get(k) ?? []).filter((m) => !m.id.startsWith(prefixoFech) && m.origemRecurso === 'externo' && sentido(m) !== 0)
+  const temExternas = externasRegistradas.length > 0 || linhas.some((l) => l.origemRecurso === 'externo' && digitado(l) !== 0)
+  const soTotal = fluxo?.aportesLiquidos != null && !temExternas
 
   const somaSaldos = linhas.reduce((s, l) => s + (num(l.saldo) ?? 0), 0)
-  const semSaldo = linhas.filter((l) => num(l.saldo) == null && !l.encerrar && !(num(l.quantidade) != null) && l.inv.situacao === 'ativo')
-  const pendencias: string[] = []
-  if (ant.valor == null) pendencias.push(`Falta o saldo inicial (não há fechamento de ${fmtMesAno(aa, ma)})`)
-  if (semSaldo.length && !num(totalCarteira)) pendencias.push(`Falta o saldo final de: ${semSaldo.map((l) => l.inv.nome).join(', ')}`)
-  if (!movsConf && num(aportesLiq) == null) pendencias.push('Movimentações do mês ainda não confirmadas (marque a confirmação abaixo ou informe o aporte líquido)')
-  const resultadoPrevisto = ant.valor != null && (num(totalCarteira) != null || (!semSaldo.length && linhas.length)) && (movsConf || num(aportesLiq) != null)
-    ? (num(totalCarteira) ?? somaSaldos) - ant.valor - (num(aportesLiq) ?? linhas.reduce((s, l) => s + (l.origemRecurso === 'externo' ? (num(l.aplicacao) ?? 0) - (num(l.resgate) ?? 0) : 0), 0)) : null
+  const semSaldo = linhas.filter((l) => num(l.saldo) == null && !l.encerrar && num(l.quantidade) == null && l.inv.situacao === 'ativo')
+  const fim = num(totalCarteira) ?? (linhas.length && !semSaldo.length ? somaSaldos : null)
+  const liquido = r2(soTotal ? num(aporteTotal) ?? 0 : externasRegistradas.reduce((s, m) => s + sentido(m), 0) + linhas.reduce((s, l) => s + (l.origemRecurso === 'externo' ? digitado(l) : 0), 0))
+  const rendeu = fim != null && ant.valor != null ? r2(fim - ant.valor - liquido + (fluxo?.ajuste ?? 0)) : null
+  const base0 = (ant.valor ?? 0) + Math.max(liquido, 0)
+  const pct = rendeu != null && base0 > 0 ? rendeu / base0 : null
+  const historico = useMemo(() => listaMeses(chaveMes(ano - 1, mes), chaveMes(aa, ma)).map(([a, m]) => resumoMes(base, ix, a, m).rentabilidade).filter((x): x is number => x != null), [base, ix, ano, mes, aa, ma])
+  const incomum = pct != null ? rendimentoIncomum(historico, pct) : null
 
   const salvar = async (status: 'rascunho' | 'confirmado') => {
     setSalvando(true)
     try {
-      const corpo: FechamentoCorpo = {
-        ano, mes, status, movimentacoesConfirmadas: movsConf, observacoes: obs || null, posicoes: [], movimentacoes: [], excluirMovimentacoes: excluir, encerrar: [],
-        fluxo: num(aportesLiq) != null || num(proventosCons) != null ? { aportesLiquidos: num(aportesLiq), proventos: num(proventosCons), proventosSituacao: num(proventosCons) != null ? 'informado' : null, origem: 'manual', observacoes: 'Informado na tela Atualizar mês.' } : null,
-      }
+      const corpo: FechamentoCorpo = { ano, mes, status, movimentacoesConfirmadas: status === 'confirmado' || (fech?.movimentacoesConfirmadas ?? false), observacoes: obs || null, posicoes: [], movimentacoes: [], excluirMovimentacoes: [], encerrar: [] }
+      if (soTotal) corpo.fluxo = { aportesLiquidos: num(aporteTotal) }
+      // havia um total digitado e agora há movimentações: vale a soma delas
+      else if (fluxo?.aportesLiquidos != null && (fluxo.origem === 'manual' || fluxo.origem?.startsWith('financas'))) corpo.fluxo = { aportesLiquidos: null }
       for (const l of linhas) {
         const saldo = num(l.saldo), qtd = num(l.quantidade)
         if (saldo != null || qtd != null || l.encerrar) corpo.posicoes.push({ investimentoId: l.inv.id, saldo: l.encerrar && saldo == null ? 0 : saldo, quantidade: qtd, dataPosicao: l.dataPosicao || null, observacoes: l.obs || null, origem: 'manual', situacao: saldo == null && !l.encerrar ? 'pendente' : status === 'confirmado' ? 'confirmada' : 'informada' })
@@ -108,116 +116,147 @@ export function AtualizarMes() {
         for (const [tipo, campo] of [['aplicacao', l.aplicacao], ['resgate', l.resgate], ['provento', l.provento]] as const) {
           const v = num(campo)
           const id = idMov(ano, mes, l.inv.id, tipo)
-          if (v != null && v > 0) corpo.movimentacoes.push({ id, investimentoId: l.inv.id, tipo, data: ultimoDia(ano, mes), valor: v, origemRecurso: tipo === 'provento' ? 'externo' : l.origemRecurso, foraDaPosicao: tipo === 'provento', origem: `fechamento:${k}`, situacao: 'confirmada', observacoes: 'Informado na tela Atualizar mês (data = último dia do mês).' })
-          else if (base.movimentacoes.some((m) => m.id === id)) corpo.excluirMovimentacoes!.push(id)
+          const ex = base.movimentacoes.find((m) => m.id === id)
+          if (v != null && v > 0) corpo.movimentacoes.push({ ...(ex ? { financasId: ex.financasId } : {}), id, investimentoId: l.inv.id, tipo, data: ultimoDia(ano, mes), valor: v, origemRecurso: tipo === 'provento' ? 'externo' : l.origemRecurso, foraDaPosicao: tipo === 'provento', origem: `fechamento:${k}`, situacao: 'confirmada', observacoes: 'Informado ao fechar o mês (data = último dia do mês).' })
+          else if (ex) corpo.excluirMovimentacoes!.push(id)
         }
         if (l.encerrar) corpo.encerrar!.push({ investimentoId: l.inv.id, data: ultimoDia(ano, mes) })
       }
-      // total consolidado, contas e dívidas vão no mesmo passo do fechamento: ou tudo é gravado, ou nada
+      // total da carteira, contas e dívidas vão no mesmo passo do fechamento: ou tudo é gravado, ou nada
       const tc = num(totalCarteira)
       corpo.totalCarteira = tc != null ? { saldo: tc } : consol && consol.origem === 'manual' ? { saldo: null } : null
       corpo.saldosConta = Object.entries(contas).flatMap(([contaId, v]) => { const s = num(v); return s != null ? [{ contaId, saldo: s }] : [] })
       corpo.saldosDivida = Object.entries(dividas).flatMap(([dividaId, v]) => { const s = num(v); return s != null ? [{ dividaId, saldo: s }] : [] })
-      if (consol && consol.origem !== 'manual' && tc != null) corpo.motivo = corpo.motivo ?? 'total consolidado informado manualmente sobre valor importado'
-      const r = await api.fechamento(corpo)
-      if (r.erros.length) aviso(`Salvo com avisos: ${r.erros.join(' ')}`, 'erro')
-      else aviso(status === 'confirmado' ? `Fechamento de ${fmtMesAno(ano, mes)} confirmado.` : `Rascunho de ${fmtMesAno(ano, mes)} salvo.`)
+      if (consol && consol.origem !== 'manual' && tc != null) corpo.motivo = 'total da carteira informado sobre valor importado'
+      await api.fechamento(corpo)
       await recarregar()
+      aviso(status === 'confirmado' ? `${nomeMes(mes)} fechado.` : 'Rascunho salvo.')
+      if (status === 'confirmado') nav('/patrimonio')
     } catch (e) { aviso((e as Error).message, 'erro') } finally { setSalvando(false); setConfirmar(false) }
   }
 
   const candidatos = base.investimentos.filter((i) => !linhas.some((l) => l.inv.id === i.id))
+  const ultimaConta = (id: string) => base.saldosConta.filter((s) => s.contaId === id && chaveMes(s.ano, s.mes) < k).sort((a, b) => b.ano * 12 + b.mes - (a.ano * 12 + a.mes))[0]?.saldo
+  const ultimaDivida = (id: string) => base.saldosDivida.filter((s) => s.dividaId === id && s.data.slice(0, 7) < k).sort((a, b) => b.data.localeCompare(a.data))[0]?.saldoDevedor
+  const futuro = ultimoDia(ano, mes) > new Date().toISOString().slice(0, 10)
 
   return (
-    <div className="space-y-4">
-      <div className="card p-2 flex flex-wrap items-center gap-2">
-        <button className="btn-ghost !px-2 !py-1" onClick={() => irPara(aa, ma)} aria-label="Mês anterior">‹</button>
-        <select className="input !w-auto !py-1" value={mes} onChange={(e) => irPara(ano, Number(e.target.value))} aria-label="Mês">{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select>
-        <select className="input !w-auto !py-1 font-semibold" value={ano} onChange={(e) => irPara(Number(e.target.value), mes)} aria-label="Ano">{[...new Set([...anos, ano, anos.at(-1)! + 1])].sort().map((a) => <option key={a} value={a}>{a}</option>)}</select>
-        <button className="btn-ghost !px-2 !py-1" onClick={() => irPara(...mesSeguinte(ano, mes))} aria-label="Próximo mês">›</button>
-        <div className="ml-auto text-xs text-muted">{fech ? <>Fechamento <Tag s={fech.status} />{fech.confirmadoEm && ` em ${fmtData(fech.confirmadoEm.slice(0, 10))}`}</> : 'Sem fechamento salvo'} · <Link className="underline" to={`/patrimonio/anos?ano=${ano}&mes=${mes}`}>ver no ano</Link></div>
-      </div>
+    <div className="space-y-8 max-w-5xl">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold">{fech?.status === 'confirmado' ? 'Corrigir' : 'Fechar'} {nomeMes(mes).toLowerCase()} de {ano}</h1>
+          {fech?.confirmadoEm && <p className="text-sm text-ink-2">Fechado em {fmtData(fech.confirmadoEm.slice(0, 10))}. O valor anterior fica no histórico.</p>}
+        </div>
+        <div className="flex gap-2">
+          <button className="btn-ghost" onClick={() => irPara(aa, ma)} aria-label="Mês anterior">‹</button>
+          <select className="input !w-auto" value={mes} onChange={(e) => irPara(ano, Number(e.target.value))} aria-label="Mês">{MESES.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}</select>
+          <select className="input !w-auto" value={ano} onChange={(e) => irPara(Number(e.target.value), mes)} aria-label="Ano">{[...new Set([...anos, ano, anos.at(-1)! + 1])].sort().map((a) => <option key={a} value={a}>{a}</option>)}</select>
+          <button className="btn-ghost" onClick={() => irPara(...mesSeguinte(ano, mes))} aria-label="Próximo mês">›</button>
+        </div>
+      </header>
 
-      <h1 className="text-lg font-semibold">Atualizar {nomeMes(mes)} de {ano}</h1>
-      {fech?.status === 'confirmado' && <Aviso tipo="alerta">Este mês já foi <strong>confirmado</strong>. Alterar saldos aqui é uma <strong>correção de registro histórico</strong>: os valores anteriores ficam guardados no histórico de alterações e o resultado deste mês e do seguinte é recalculado.</Aviso>}
-      {ant.valor != null ? <p className="text-xs text-muted">Saldo inicial (fechamento de {fmtMesAno(aa, ma)}): <Valor v={ant.valor} /> <Tag s={ant.situacao ?? 'informada'} /></p> : <Aviso tipo="alerta">Não há fechamento de {fmtMesAno(aa, ma)}: o saldo inicial deste mês é desconhecido e o resultado não poderá ser apurado. Você pode registrar a posição mesmo assim (ela vale como fechamento de {fmtMesAno(ano, mes)}).</Aviso>}
+      {ant.valor == null && <Aviso tipo="alerta">{fmtMesAno(aa, ma)} não foi fechado, então o rendimento deste mês não pode ser calculado. O saldo pode ser registrado mesmo assim.</Aviso>}
+      {futuro && <Aviso>Este mês ainda não terminou. Os lançamentos que você fizer no Finanças até o fim dele continuam entrando.</Aviso>}
 
-      <Card title="Ativos" subtitle="Informe o saldo de fechamento de cada ativo. O saldo do mês anterior aparece só como referência — não é copiado automaticamente. Aplicações/resgates aqui criam uma movimentação no último dia do mês; para detalhar datas, use Movimentações."
-        actions={<div className="flex gap-2"><button className="btn-ghost !py-1" onClick={() => setAddInv(true)}>Adicionar ativo existente</button><button className="btn-ghost !py-1" onClick={() => setNovoInv(true)}>Novo investimento</button></div>}>
-        <div className="overflow-x-auto">
-          <table className="data whitespace-nowrap">
-            <thead><tr><th>Ativo</th><th className="text-right">Saldo anterior</th><th className="text-right">Aplicações/compras</th><th className="text-right">Resgates/vendas</th><th>Recurso</th><th className="text-right">Proventos (em conta)</th><th className="text-right">Saldo final</th><th className="text-right">Qtd.</th><th>Encerrar</th><th>Obs.</th></tr></thead>
-            <tbody>
-              {linhas.map((l) => {
-                const pa = ix.posPorInv.get(l.inv.id)?.get(chaveMes(aa, ma))
-                const outras = outrasMovs(l.inv.id)
-                const qAnt = quantidadeAte(ix, l.inv.id, aa, ma)
-                return (
-                  <tr key={l.inv.id}>
-                    <td><div>{l.inv.nome}</div><div className="text-xs text-muted">{CATEGORIA_LABEL[l.inv.categoria]}{l.inv.instituicao ? ` · ${l.inv.instituicao}` : ''}{l.inv.situacao !== 'ativo' && <> · <Tag s={l.inv.situacao} title="ativos a revisar não bloqueiam o fechamento" /></>}</div>
-                      {outras.length > 0 && <div className="text-xs text-muted">{outras.length} mov. detalhada(s): {outras.map((m) => <span key={m.id}>{m.tipo} {fmtBRL(m.valor ?? 0)} <button className="underline" onClick={() => setExcluir((x) => [...x, m.id])} title="remover">×</button>; </span>)}</div>}
-                    </td>
-                    <td className="text-right"><Valor v={pa?.saldo} vazio="—" />{qAnt != null && <div className="text-xs text-muted">{fmtQtd(qAnt)} un.</div>}</td>
-                    <td><input className="input-cell w-28" inputMode="decimal" value={l.aplicacao} onChange={(e) => setL(l.inv.id, { aplicacao: e.target.value })} placeholder="0,00" aria-label={`Aplicações ${l.inv.nome}`} /></td>
-                    <td><input className="input-cell w-28" inputMode="decimal" value={l.resgate} onChange={(e) => setL(l.inv.id, { resgate: e.target.value })} placeholder="0,00" aria-label={`Resgates ${l.inv.nome}`} /></td>
-                    <td><select className="input-cell !text-left min-w-28" value={l.origemRecurso} onChange={(e) => setL(l.inv.id, { origemRecurso: e.target.value as OrigemRecurso })} aria-label="Origem do recurso" title="Dinheiro novo vem de uma conta; interno = financiado por outro investimento/reinvestimento"><option value="externo">dinheiro novo</option><option value="interno">interno</option></select></td>
-                    <td><input className="input-cell w-24" inputMode="decimal" value={l.provento} onChange={(e) => setL(l.inv.id, { provento: e.target.value })} placeholder="0,00" aria-label={`Proventos ${l.inv.nome}`} /></td>
-                    <td><input className="input-cell w-32 font-medium" inputMode="decimal" value={l.saldo} onChange={(e) => setL(l.inv.id, { saldo: e.target.value })} placeholder={pa?.saldo != null ? `ref. ${fmtBRL(pa.saldo)}` : 'em branco = pendente'} aria-label={`Saldo final ${l.inv.nome}`} /></td>
-                    <td><input className="input-cell w-20" inputMode="decimal" value={l.quantidade} onChange={(e) => setL(l.inv.id, { quantidade: e.target.value })} placeholder="qtd." aria-label={`Quantidade ${l.inv.nome}`} /></td>
-                    <td className="text-center"><input type="checkbox" checked={l.encerrar} onChange={(e) => setL(l.inv.id, { encerrar: e.target.checked })} aria-label={`Encerrar ${l.inv.nome}`} title="Totalmente vendido/resgatado neste mês (saldo final 0)" /></td>
-                    <td><input className="input-cell !text-left w-36" value={l.obs} onChange={(e) => setL(l.inv.id, { obs: e.target.value })} aria-label="Observações" /></td>
+      <section>
+        <table className="data espacosa">
+          <thead><tr><th>Ativo</th><th className="text-right">Saldo em {fmtMesAno(aa, ma)}</th><th className="text-right">Aportes e resgates</th><th className="text-right">Saldo em {fmtMesAno(ano, mes)}</th><th className="text-right">Rendeu</th><th /></tr></thead>
+          <tbody>
+            {linhas.map((l) => {
+              const anterior = antesDe(l), regs = registradas(l.inv.id)
+              const entrou = r2(regs.reduce((s, m) => s + sentido(m), 0) + digitado(l))
+              const s = l.encerrar && num(l.saldo) == null ? 0 : num(l.saldo)
+              const aberta = abertas.has(l.inv.id)
+              const alternar = () => setAbertas((x) => { const n = new Set(x); if (n.has(l.inv.id)) n.delete(l.inv.id); else n.add(l.inv.id); return n })
+              const nMov = regs.filter((m) => sentido(m) !== 0).length
+              return (
+                <Fragment key={l.inv.id}>
+                  <tr>
+                    <td><div className="font-medium">{l.inv.nome}</div>{l.inv.instituicao && !l.inv.nome.includes(l.inv.instituicao) && <div className="text-sm text-muted">{l.inv.instituicao}</div>}</td>
+                    <td className="text-right"><Valor v={anterior} /></td>
+                    <td className="text-right"><Valor v={entrou} sinal={entrou !== 0} />{nMov > 0 && <div className="text-xs text-muted">{nMov === 1 ? '1 lançamento' : `${nMov} lançamentos`}</div>}</td>
+                    <td className="text-right"><input className="input !w-40 text-right tnum !text-base font-medium" inputMode="decimal" value={l.saldo} autoFocus={linhas[0] === l} onChange={(e) => setL(l.inv.id, { saldo: e.target.value })} placeholder="0,00" aria-label={`Saldo de ${l.inv.nome} em ${fmtMesAno(ano, mes)}`} /></td>
+                    <td className="text-right"><Valor v={s != null && anterior != null ? r2(s - anterior - entrou) : null} sinal /></td>
+                    <td className="text-right"><button className="btn-link" aria-expanded={aberta} onClick={alternar}>{aberta ? 'Menos' : 'Mais'}</button></td>
                   </tr>
-                )
-              })}
-              {linhas.length === 0 && <tr><td colSpan={10} className="text-sm text-muted py-4 text-center">Nenhum ativo vigente neste mês. Adicione um ativo existente ou cadastre um novo.</td></tr>}
-              <tr className="font-semibold"><td>Soma dos saldos informados</td><td></td><td></td><td></td><td></td><td></td><td className="text-right"><Valor v={linhas.length ? somaSaldos : null} /></td><td colSpan={3} className="text-xs text-muted font-normal">{semSaldo.length ? `${semSaldo.length} ativo(s) sem saldo` : ''}</td></tr>
-            </tbody>
-          </table>
-        </div>
-        <div className="grid sm:grid-cols-2 gap-3 mt-3">
-          <Campo rotulo="Total consolidado da carteira (opcional)" dica="use quando só souber o total, sem detalhar os ativos"><input className="input" inputMode="decimal" value={totalCarteira} onChange={(e) => setTotalCarteira(e.target.value)} placeholder={consol && consol.origem !== 'manual' ? `importado: ${fmtBRL(consol.saldo)} (${consol.origem})` : 'R$'} /></Campo>
-          <div className="text-xs text-muted self-end pb-2">{consol && consol.origem !== 'manual' && <>Este mês já tem total consolidado importado ({consol.origem}). Informar um valor aqui substitui o total usado nos cálculos e fica registrado como correção.</>}</div>
-        </div>
-      </Card>
+                  {aberta && <tr><td colSpan={6} className="!p-0"><Detalhe l={l} regs={regs} set={(p) => setL(l.inv.id, p)} qAnt={quantidadeAte(ix, l.inv.id, aa, ma)} /></td></tr>}
+                </Fragment>
+              )
+            })}
+            {!linhas.length && <tr><td colSpan={6} className="text-ink-2 !py-6">Nenhum ativo neste mês.</td></tr>}
+          </tbody>
+        </table>
+        <div className="flex gap-4 mt-2"><button className="btn-link" onClick={() => setNovoInv(true)}>Novo investimento</button>{candidatos.length > 0 && <button className="btn-link" onClick={() => setAddInv(true)}>Trazer um ativo encerrado</button>}</div>
+      </section>
 
-      <Card title="Fluxo do mês e movimentações" subtitle="Dinheiro novo que entrou/saiu da carteira. Sem essa informação (ou sem confirmar as movimentações) o resultado não é apurado.">
-        <div className="grid sm:grid-cols-3 gap-3">
-          <Campo rotulo="Aporte líquido do mês (R$)" dica="+ entrou, − saiu; vazio = usar as movimentações"><input className="input" inputMode="decimal" value={aportesLiq} onChange={(e) => setAportesLiq(e.target.value)} placeholder={fluxo?.origem?.startsWith('financas') ? `Finanças: ${fmtBRL(fluxo.aportesLiquidos ?? 0)}` : ''} /></Campo>
-          <Campo rotulo="Proventos do mês (R$)" dica="total, se preferir informar consolidado"><input className="input" inputMode="decimal" value={proventosCons} onChange={(e) => setProventosCons(e.target.value)} /></Campo>
-          <label className="flex items-center gap-2 text-sm self-end pb-2"><input type="checkbox" checked={movsConf} onChange={(e) => setMovsConf(e.target.checked)} /> Movimentações do mês conferidas (não houve outras além das registradas)</label>
-        </div>
-        <p className="text-xs text-muted mt-2">Dica: em <Link className="underline" to="/patrimonio/dados#financas">Dados → Finanças</Link> você pode importar o aporte líquido do mês a partir dos lançamentos de investimento/resgate do app Finanças.</p>
-      </Card>
+      {soTotal && <Campo rotulo="Aportes menos resgates do mês (R$)" dica="este mês só tem o total, sem as movimentações" className="max-w-sm"><input className="input tnum" inputMode="decimal" value={aporteTotal} onChange={(e) => setAporteTotal(e.target.value)} /></Campo>}
 
-      {(base.contas.length > 0 || base.dividas.length > 0) && (
-        <Card title="Contas e dívidas" subtitle="Saldos no fechamento do mês (opcional; compõem o patrimônio total).">
-          <div className="grid md:grid-cols-2 gap-4">
-            {contasDoMes.length > 0 && <div><div className="label">Contas (dinheiro disponível)</div>{contasDoMes.map((c) => <div key={c.id} className="flex items-center gap-2 mb-1 text-sm"><span className="flex-1">{c.nome}</span><input className="input-cell w-32" inputMode="decimal" value={contas[c.id] ?? ''} onChange={(e) => setContas({ ...contas, [c.id]: e.target.value })} placeholder="saldo" /></div>)}</div>}
-            {dividasDoMes.length > 0 && <div><div className="label">Dívidas (saldo devedor de minha responsabilidade)</div>{dividasDoMes.map((d) => <div key={d.id} className="flex items-center gap-2 mb-1 text-sm"><span className="flex-1">{d.nome}</span><input className="input-cell w-32" inputMode="decimal" value={dividas[d.id] ?? ''} onChange={(e) => setDividas({ ...dividas, [d.id]: e.target.value })} placeholder="saldo devedor" /></div>)}</div>}
-          </div>
-        </Card>
+      {rendeu != null && (
+        <section className={incomum?.incomum ? 'painel' : ''} style={incomum?.incomum ? { borderColor: 'var(--resgate)' } : undefined} aria-live="polite">
+          <div className="text-ink-2">A carteira rendeu</div>
+          <div className="text-3xl font-semibold tracking-tight"><Valor v={rendeu} sinal />{pct != null && <span className="text-lg font-normal text-ink-2 ml-3">{fmtPct2(pct)}</span>}</div>
+          {incomum?.incomum && <p className="text-sm mt-2 max-w-prose">O habitual é perto de {fmtPct2(incomum.habitual)} por mês. Confira o saldo digitado e se falta algum aporte ou resgate no <Link className="underline" to="/financas/lancamentos">Finanças</Link>: um resgate esquecido aparece aqui como perda.</p>}
+        </section>
       )}
 
-      <Card title="Conferência">
-        {pendencias.length ? <ul className="text-sm tag-warn list-disc pl-5">{pendencias.map((p) => <li key={p}>{p}</li>)}</ul> : <p className="text-sm tag-ok">Dados suficientes para apurar o resultado.</p>}
-        {resultadoPrevisto != null && <p className="text-sm mt-2">Resultado previsto do mês: <Valor v={Math.round(resultadoPrevisto * 100) / 100} sinal /> <span className="text-xs text-muted">(saldo final − saldo inicial − aporte líquido)</span></p>}
-        {rm.resultado != null && <p className="text-xs text-muted mt-1">Resultado já registrado com os dados salvos: <Valor v={rm.resultado} sinal /></p>}
-        <Campo rotulo="Observações do mês" className="mt-3"><textarea className="input" rows={2} value={obs} onChange={(e) => setObs(e.target.value)} /></Campo>
-        <div className="flex flex-wrap gap-2 justify-end mt-3">
-          <button className="btn-ghost" disabled={salvando} onClick={() => salvar('rascunho')}>Salvar como rascunho</button>
-          <button className="btn-primary" disabled={salvando} onClick={() => setConfirmar(true)}>Confirmar fechamento</button>
-        </div>
-      </Card>
+      <section>
+        <Mais titulo="Contas e dívidas" aberta={Object.values({ ...contas, ...dividas }).some(Boolean)}>
+          <div className="grid sm:grid-cols-2 gap-x-8 gap-y-3 max-w-3xl">
+            {contasDoMes.map((c) => <Campo key={c.id} rotulo={c.nome} dica="saldo"><input className="input text-right tnum" inputMode="decimal" value={contas[c.id] ?? ''} onChange={(e) => setContas({ ...contas, [c.id]: e.target.value })} placeholder={ultimaConta(c.id) != null ? `antes: ${fmtBRL(ultimaConta(c.id))}` : ''} /></Campo>)}
+            {dividasDoMes.map((d) => <Campo key={d.id} rotulo={d.nome} dica="saldo devedor"><input className="input text-right tnum" inputMode="decimal" value={dividas[d.id] ?? ''} onChange={(e) => setDividas({ ...dividas, [d.id]: e.target.value })} placeholder={ultimaDivida(d.id) != null ? `antes: ${fmtBRL(ultimaDivida(d.id))}` : ''} /></Campo>)}
+            {!contasDoMes.length && !dividasDoMes.length && <p className="text-sm text-ink-2">Nenhuma cadastrada.</p>}
+          </div>
+          <p className="text-sm text-muted mt-2">Em branco, vale o último saldo informado.</p>
+        </Mais>
+        <Mais titulo="Só sei o total da carteira" aberta={!!totalCarteira}>
+          <Campo rotulo="Total da carteira (R$)" dica={consol && consol.origem !== 'manual' ? `importado: ${fmtBRL(consol.saldo)}` : 'usado no lugar da soma dos ativos'} className="max-w-sm"><input className="input text-right tnum" inputMode="decimal" value={totalCarteira} onChange={(e) => setTotalCarteira(e.target.value)} /></Campo>
+        </Mais>
+        <Mais titulo="Observações" aberta={!!obs}><textarea className="input max-w-3xl" rows={2} value={obs} onChange={(e) => setObs(e.target.value)} aria-label="Observações do mês" /></Mais>
+      </section>
 
-      <Confirm aberto={confirmar} titulo={`Confirmar fechamento de ${fmtMesAno(ano, mes)}`} confirmar="Confirmar" onCancelar={() => setConfirmar(false)} onConfirmar={() => salvar('confirmado')}
-        mensagem={<>As posições informadas passam a <strong>confirmadas</strong>.{pendencias.length > 0 && <> Ainda há pendências: {pendencias.join('; ')}. O mês ficará como <strong>parcial</strong> até que sejam resolvidas.</>}{fech?.status === 'confirmado' && <> Este mês já estava confirmado — as alterações serão registradas como correção histórica.</>}</>} />
+      <footer className="flex flex-wrap items-center gap-3">
+        <button className="btn-primary" disabled={salvando || fim == null} onClick={() => (incomum?.incomum || fech?.status === 'confirmado' ? setConfirmar(true) : void salvar('confirmado'))}>{fech?.status === 'confirmado' ? 'Salvar correção' : `Fechar ${nomeMes(mes).toLowerCase()}`}</button>
+        {fech?.status !== 'confirmado' && <button className="btn-ghost" disabled={salvando} onClick={() => salvar('rascunho')}>Salvar rascunho</button>}
+        {semSaldo.length > 0 && num(totalCarteira) == null && <span className="text-sm text-ink-2">Falta o saldo de {semSaldo.map((l) => l.inv.nome).join(', ')}.</span>}
+      </footer>
 
-      <Modal aberto={addInv} titulo="Adicionar ativo existente ao mês" onFechar={() => setAddInv(false)}>
-        {candidatos.length === 0 ? <p className="text-sm text-muted">Todos os investimentos cadastrados já estão na tabela.</p> : (
-          <ul className="divide-y" style={{ borderColor: 'var(--border)' }}>{candidatos.map((i) => <li key={i.id} className="flex items-center gap-2 py-2 text-sm"><span className="flex-1">{i.nome} <span className="text-xs text-muted">{CATEGORIA_LABEL[i.categoria]} · <Tag s={i.situacao} /></span></span><button className="btn-ghost !py-1" onClick={() => { setLinhas((ls) => [...ls, { inv: i, saldo: '', quantidade: '', aplicacao: '', resgate: '', provento: '', origemRecurso: 'externo', encerrar: false, obs: '', dataPosicao: ultimoDia(ano, mes) }]); setAddInv(false) }}>Adicionar</button></li>)}</ul>
-        )}
+      <Confirm aberto={confirmar} titulo={fech?.status === 'confirmado' ? 'Corrigir um mês fechado?' : 'Fechar com este rendimento?'} confirmar={fech?.status === 'confirmado' ? 'Salvar correção' : 'Fechar assim mesmo'} onCancelar={() => setConfirmar(false)} onConfirmar={() => void salvar('confirmado')}
+        mensagem={<>A carteira fica com <Valor v={fim} /> em {fmtMesAno(ano, mes)}{rendeu != null && <> e rendimento de <Valor v={rendeu} sinal />{pct != null && ` (${fmtPct2(pct)})`}</>}.{fech?.status === 'confirmado' && ` O rendimento de ${fmtMesAno(...mesSeguinte(ano, mes))} é recalculado.`}</>} />
+      <Modal aberto={addInv} titulo="Trazer um ativo encerrado" onFechar={() => setAddInv(false)} largura="max-w-md">
+        <ul className="max-h-96 overflow-y-auto">{candidatos.map((i) => <li key={i.id}><button className="w-full text-left px-2 py-2 rounded hover:bg-surface-2" onClick={() => { setLinhas((ls) => [...ls, { inv: i, saldo: '', quantidade: '', aplicacao: '', resgate: '', provento: '', origemRecurso: 'externo', encerrar: false, obs: '', dataPosicao: ultimoDia(ano, mes) }]); setAddInv(false) }}>{i.nome}</button></li>)}</ul>
       </Modal>
-      {novoInv && <InvestimentoForm onFechar={() => setNovoInv(false)} onSalvo={async (inv) => { setNovoInv(false); await recarregar(); setLinhas((ls) => [...ls, { inv, saldo: '', quantidade: '', aplicacao: '', resgate: '', provento: '', origemRecurso: 'externo', encerrar: false, obs: '', dataPosicao: ultimoDia(ano, mes) }]) }} />}
+      {novoInv && <InvestimentoForm onFechar={() => setNovoInv(false)} onSalvo={async () => { setNovoInv(false); await recarregar() }} />}
     </div>
+  )
+}
+
+/** O que quase nunca é preciso: movimentações fora do Finanças, quantidade, proventos em conta, encerramento. */
+function Detalhe({ l, regs, set, qAnt }: { l: Linha; regs: Movimentacao[]; set: (p: Partial<Linha>) => void; qAnt: number | null }) {
+  const comQtd = CATEGORIAS_COM_QUANTIDADE.includes(l.inv.categoria)
+  return (
+    <div className="bg-surface-2 rounded-lg p-4 mb-2 space-y-4">
+      {regs.length > 0 && <ul className="text-sm max-w-xl">{regs.map((m) => (
+        <li key={m.id} className="flex gap-3 py-0.5"><span className="text-muted tnum w-12">{fmtData(m.data).slice(0, 5)}</span><span className="flex-1">{m.observacoes && m.financasId ? m.observacoes : TIPO_MOV_LABEL[m.tipo]}{m.financasId && <span className="text-muted"> · Finanças</span>}</span><Valor v={sentido(m) || m.valor} sinal={sentido(m) !== 0} /></li>))}</ul>}
+      <div>
+        <p className="text-sm text-ink-2 mb-2">Aporte ou resgate que não está no Finanças:</p>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <Campo rotulo="Aplicou (R$)"><input className="input text-right tnum" inputMode="decimal" value={l.aplicacao} onChange={(e) => set({ aplicacao: e.target.value })} /></Campo>
+          <Campo rotulo="Resgatou (R$)"><input className="input text-right tnum" inputMode="decimal" value={l.resgate} onChange={(e) => set({ resgate: e.target.value })} /></Campo>
+          <Campo rotulo="De onde veio"><select className="input" value={l.origemRecurso} onChange={(e) => set({ origemRecurso: e.target.value as OrigemRecurso })}><option value="externo">conta (dinheiro novo)</option><option value="interno">outro investimento</option></select></Campo>
+          <Campo rotulo="Proventos em conta (R$)"><input className="input text-right tnum" inputMode="decimal" value={l.provento} onChange={(e) => set({ provento: e.target.value })} /></Campo>
+          {comQtd && <Campo rotulo="Quantidade" dica={qAnt != null ? `antes: ${fmtQtd(qAnt)}` : undefined}><input className="input text-right tnum" inputMode="decimal" value={l.quantidade} onChange={(e) => set({ quantidade: e.target.value })} /></Campo>}
+          <Campo rotulo="Observação" className="col-span-2"><input className="input" value={l.obs} onChange={(e) => set({ obs: e.target.value })} /></Campo>
+        </div>
+      </div>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={l.encerrar} onChange={(e) => set({ encerrar: e.target.checked })} /> Vendi ou resgatei tudo neste mês</label>
+    </div>
+  )
+}
+
+function Mais({ titulo, aberta, children }: { titulo: string; aberta?: boolean; children: React.ReactNode }) {
+  const [manual, setManual] = useState<boolean | null>(null)
+  const on = manual ?? !!aberta
+  return (
+    <div className="linha !block"><button className="w-full text-left py-1" aria-expanded={on} onClick={() => setManual(!on)}><span aria-hidden className="inline-block w-4 text-muted">{on ? '▾' : '▸'}</span>{titulo}</button>{on && <div className="pt-3 pb-2 pl-4">{children}</div>}</div>
   )
 }

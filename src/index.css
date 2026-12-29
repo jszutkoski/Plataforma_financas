@@ -10,7 +10,7 @@
   --border: rgba(11, 11, 11, 0.10);
   --ink: #0b0b0b;
   --ink-2: #52514e;
-  --muted: #898781;
+  --muted: #6e6c66;
   --grid: #e1e0d9;
   --axis: #c3c2b7;
   --renda: #2a78d6;
@@ -18,6 +18,7 @@
   --invest: #1baf7a;
   --saldo: #4a3aa7;
   --resgate: #eda100;
+  --acao: #2467b8;
   --good: #006300;
   --bad: #d03b3b;
   --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #4a3aa7; --s8: #e34948;
@@ -25,20 +26,21 @@
 }
 .dark {
   color-scheme: dark;
-  --bg: #0d0d0d;
-  --surface: #1a1a19;
-  --surface-2: #232322;
+  --bg: #0f1113;
+  --surface: #17191c;
+  --surface-2: #23272d;
   --border: rgba(255, 255, 255, 0.10);
   --ink: #ffffff;
   --ink-2: #c3c2b7;
-  --muted: #898781;
-  --grid: #2c2c2a;
-  --axis: #383835;
+  --muted: #9b9a93;
+  --grid: #292c31;
+  --axis: #3d4148;
   --renda: #3987e5;
   --gastos: #d95926;
   --invest: #199e70;
   --saldo: #9085e9;
   --resgate: #c98500;
+  --acao: #2467b8;
   --good: #0ca30c;
   --bad: #e66767;
   --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #008300; --s7: #9085e9; --s8: #e66767;
@@ -71,8 +73,12 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); 
 .input:focus { box-shadow: 0 0 0 2px color-mix(in oklab, var(--renda) 40%, transparent); }
 .btn, .btn-primary, .btn-ghost, .btn-danger { display: inline-flex; align-items: center; justify-content: center; gap: 0.375rem; border-radius: 8px; padding: 0.5rem 0.75rem; font-size: 0.875rem; line-height: 1.25rem; font-weight: 500; cursor: pointer; transition: background-color .15s, filter .15s; border: 1px solid transparent; }
 .btn:disabled, .btn-primary:disabled, .btn-ghost:disabled, .btn-danger:disabled { opacity: .5; cursor: not-allowed; }
-.btn-primary { background: var(--renda); color: #fff; }
-.btn-primary:hover:not(:disabled) { filter: brightness(0.92); }
+.btn-primary { background: var(--acao); color: #fff; }
+.btn-primary:hover:not(:disabled) { filter: brightness(1.1); }
+.btn-link { color: var(--renda); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.btn-link:hover { color: var(--ink); }
+.btn-link:disabled { opacity: .5; cursor: not-allowed; }
+:focus-visible { outline: 2px solid var(--renda); outline-offset: 2px; }
 .btn-ghost { background: transparent; color: var(--ink-2); border-color: var(--border); }
 .btn-ghost:hover:not(:disabled) { background: var(--surface-2); }
 .btn-danger { background: var(--bad); color: #fff; }
@@ -89,6 +95,23 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); 
 }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--axis); border-radius: 8px; border: 2px solid var(--bg); }
+
+.titulo { font-size: 1rem; line-height: 1.4; font-weight: 600; }
+.painel { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 1.25rem 1.5rem; }
+.linha { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .7rem 0; border-top: 1px solid var(--grid); }
+.linha:last-child { border-bottom: 1px solid var(--grid); }
+/* tabela de leitura: linhas mais altas, sem caixa em volta */
+table.data.espacosa { font-size: .9375rem; }
+table.data.espacosa th { padding-left: 0; font-size: .8125rem; }
+table.data.espacosa td { padding: .65rem .5rem .65rem 0; }
+table.data.espacosa tr:hover td { background: transparent; }
+/* calendário de conferência */
+.mes { display: flex; align-items: center; justify-content: center; height: 1.75rem; border-radius: 5px; font-size: .75rem; }
+a.mes:hover { filter: brightness(1.15); }
+.mes-chave { display: inline-block; width: .75rem; height: .75rem; border-radius: 3px; margin-right: .3rem; vertical-align: -1px; }
+.mes-ok { background: var(--acao); color: #fff; }
+.mes-conferir { background: #e8a33d; color: #17191c; font-weight: 600; }
+.mes-vazio { box-shadow: inset 0 0 0 1px var(--axis); color: var(--muted); }
 
 /* --- Patrimônio: complementos --- */
 table.data th.sticky-col, table.data td.sticky-col { position: sticky; left: 0; background: var(--surface); z-index: 1; }

@@ -52,7 +52,7 @@ export function AtivoDetalhe({ inv, onFechar }: { inv: Investimento; onFechar: (
           {capital != null && <div><span className="text-muted">Capital líquido aplicado:</span> <Valor v={capital} /></div>}
           {aberto && rendeu && <div><span className="text-muted">Rendeu em {rendeu.meses} meses fechados:</span> <Valor v={rendeu.valor} sinal /></div>}
           {!aberto && <div><span className="text-muted">Realizado (recebido + proventos − aplicado):</span> <Valor v={real.valor} sinal /> {real.aplicado > 0 && <span className="text-xs text-muted">({fmtPct2(real.valor / real.aplicado)} sobre {<Valor v={real.aplicado} />})</span>}</div>}
-          {pend.length > 0 && <div className="text-xs tag-bad">⚠ {pend.length} pendência(s): {pend.map((p) => p.motivo).join('; ')} — ver <Link to="/patrimonio/dados#pendencias" className="underline" onClick={onFechar}>Dados → Pendências</Link>.</div>}
+          {pend.length > 0 && <div className="text-xs tag-bad">⚠ {pend.length} pendência(s): {pend.map((p) => p.motivo).join('; ')} — ver <Link to="/patrimonio/conferir" className="underline" onClick={onFechar}>Conferir</Link>.</div>}
         </div>
       </div>
 

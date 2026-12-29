@@ -19,7 +19,7 @@ import { Movimentacoes } from '@pat/pages/Movimentacoes'
 import { BensDividas } from '@pat/pages/Bens'
 import { Importar as PatImportar } from '@pat/pages/Importar'
 import { Dados as PatDados } from '@pat/pages/Dados'
-import { Conciliacao } from '@pat/pages/Conciliacao'
+import { Conferir } from '@pat/pages/Conferir'
 
 export default function App() {
   return (
@@ -48,7 +48,8 @@ export default function App() {
                   <Route path="movimentacoes" element={<Movimentacoes />} />
                   <Route path="bens" element={<BensDividas />} />
                   <Route path="importar" element={<PatImportar />} />
-                  <Route path="conciliacao" element={<Conciliacao />} />
+                  <Route path="conferir" element={<Conferir />} />
+                  <Route path="conciliacao" element={<Navigate to="/patrimonio/conferir" replace />} />
                   <Route path="dados" element={<PatDados />} />
                 </Route>
                 <Route path="*" element={<Navigate to="/financas" replace />} />

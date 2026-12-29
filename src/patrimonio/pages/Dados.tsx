@@ -1,14 +1,22 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { useStore } from '@pat/lib/store'
 import { api } from '@pat/lib/api'
 import { Card, Confirm, Modal, Valor, Vazio } from '@pat/components/ui'
 import { baixarCSV, baixarJSON } from '@pat/lib/csv'
-import { fmtData } from '@pat/lib/format'
-import type { Backup } from '@pat-shared/types'
+import { fmtData, fmtMesAno } from '@pat/lib/format'
+import type { Alteracao, Backup } from '@pat-shared/types'
+
+function semMudanca(a: Alteracao): boolean {
+  if (!a.antes || !a.depois) return false
+  const limpo = (o: unknown) => JSON.stringify(Object.entries(o as Record<string, unknown>).filter(([k]) => k !== 'criadoEm' && k !== 'atualizadoEm').sort(([x], [y]) => x.localeCompare(y)))
+  return limpo(a.antes) === limpo(a.depois)
+}
 
 export function Dados() {
-  const { base, info, pendencias, alteracoes, recarregar, aviso } = useStore()
+  const { base, info, conciliacao, alteracoes: todas, recarregar, aviso } = useStore()
+  // edições antigas gravadas sem nenhuma mudança de valor não contam como correção
+  const alteracoes = useMemo(() => todas.filter((a) => !semMudanca(a)), [todas])
   const [restaurar, setRestaurar] = useState<{ b: Backup; modo: 'substituir' | 'mesclar' } | null>(null)
   const [limpar, setLimpar] = useState(false)
   const [confirmaTexto, setConfirmaTexto] = useState('')
@@ -19,7 +27,6 @@ export function Dados() {
     if (!f) return
     try { const b = JSON.parse(await f.text()) as Backup; if (b.versao !== 2 || b.app !== 'patrimonio') throw new Error('não é um backup do Patrimônio (versão 2)'); setRestaurar({ b, modo }) } catch (e) { aviso(`Arquivo inválido: ${(e as Error).message}`, 'erro') }
   }
-  const resolverPend = async (id: string, resolvido: boolean) => { try { await api.atualizar('pendencias', id, { resolvido }); await recarregar() } catch (e) { aviso((e as Error).message, 'erro') } }
 
   return (
     <div className="space-y-4">
@@ -53,15 +60,7 @@ export function Dados() {
 
       <Card title="Integração com o Finanças" subtitle="Os dois apps usam bancos separados no mesmo processo.">
         <a id="financas" />
-        <p className="text-sm text-ink-2">Finanças cuida do fluxo de caixa; Patrimônio, das posições. A comparação mês a mês, a importação do aporte líquido e a ligação entre lançamentos e movimentações ficam em <Link className="underline" to="/patrimonio/conciliacao">Conciliação</Link>. Aplicações nunca viram despesa, nem resgates viram renda.</p>
-      </Card>
-
-      <Card title={`Pendências de revisão (${pendencias.filter((p) => !p.resolvido).length} abertas)`} subtitle="Registros incompletos ou inconsistentes preservados na importação. Nada foi inventado para completá-los.">
-        <a id="pendencias" />
-        {pendencias.length === 0 ? <Vazio>Nenhuma pendência.</Vazio> : (
-          <table className="data text-xs"><thead><tr><th>Origem</th><th>Registro</th><th>Motivo</th><th></th></tr></thead>
-            <tbody>{[...pendencias].sort((a, b) => Number(a.resolvido) - Number(b.resolvido)).map((p) => <tr key={p.id} className={p.resolvido ? 'text-muted line-through' : ''}><td>{p.origemArquivo} · {p.origem}</td><td>{p.descricao}</td><td>{p.motivo}</td><td className="text-right"><button className="btn-ghost !py-0.5 !px-2" onClick={() => resolverPend(p.id, !p.resolvido)}>{p.resolvido ? 'Reabrir' : 'Marcar resolvida'}</button></td></tr>)}</tbody></table>
-        )}
+        <p className="text-sm text-ink-2">Finanças cuida do fluxo de caixa; Patrimônio, das posições. Um aporte ou resgate lançado no Finanças vira movimentação aqui{conciliacao?.inicioIntegracao && <> desde {fmtMesAno(Number(conciliacao.inicioIntegracao.slice(0, 4)), Number(conciliacao.inicioIntegracao.slice(5, 7)))}</>}, e acompanha edições e exclusões. O que diverge aparece em <Link className="underline" to="/patrimonio/conferir">Conferir</Link>. Aplicações nunca viram despesa, nem resgates viram renda.</p>
       </Card>
 
       <Card title={`Histórico de alterações (${alteracoes.length})`} subtitle="Correções e exclusões de registros, com o valor anterior e os períodos afetados.">
