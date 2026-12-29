@@ -8,7 +8,7 @@
 import {
   chaveMes, mesAnterior, CATEGORIAS_COM_QUANTIDADE, TIPOS_ENTRADA, TIPOS_SAIDA,
   type Investimento, type Posicao, type PosicaoConsolidada, type Movimentacao, type FluxoConsolidado, type Conta, type SaldoConta,
-  type Bem, type AvaliacaoBem, type Divida, type SaldoDivida, type Fechamento, type CategoriaInvestimento,
+  type Aceite, type Bem, type AvaliacaoBem, type Divida, type SaldoDivida, type Fechamento, type CategoriaInvestimento,
 } from './types.ts'
 
 export interface Base {
@@ -24,6 +24,7 @@ export interface Base {
   dividas: Divida[]
   saldosDivida: SaldoDivida[]
   fechamentos: Fechamento[]
+  aceites?: Aceite[]
 }
 
 export const r2 = (v: number): number => Math.round(v * 100) / 100
@@ -113,6 +114,99 @@ export function resultadoRealizado(ix: Indices, invId: string): { valor: number;
     else if (m.tipo === 'taxa' || m.tipo === 'imposto') aplicado += m.valor
   }
   return { valor: r2(recebido + proventos - aplicado), aplicado: r2(aplicado), recebido: r2(recebido), proventos: r2(proventos) }
+}
+
+/**
+ * Quanto um ativo ainda aberto rendeu: soma da variação de saldo entre fechamentos seguidos, sem os aportes e
+ * resgates. É o número certo para quem tem saldo; "realizado" só fecha a conta de um ativo encerrado.
+ */
+export function rendimentoApurado(ix: Indices, invId: string): { valor: number; meses: number } | null {
+  const pos = [...(ix.posPorInv.get(invId)?.values() ?? [])].filter((p) => p.saldo != null).sort((a, b) => cmp(a.ano, a.mes, b.ano, b.mes))
+  let valor = 0, meses = 0
+  for (let i = 1; i < pos.length; i++) {
+    const p = pos[i], ant = pos[i - 1]
+    if (cmp(p.ano, p.mes, ant.ano, ant.mes) !== 1) continue
+    let liq = 0
+    for (const m of ix.movPorInv.get(invId) ?? []) {
+      if (m.ano !== p.ano || m.mes !== p.mes || m.situacao === 'pendente' || m.valor == null) continue
+      if (TIPOS_ENTRADA.includes(m.tipo)) liq += m.valor
+      else if (TIPOS_SAIDA.includes(m.tipo)) liq -= m.valor
+      else if (m.tipo === 'provento' && m.foraDaPosicao) liq -= m.valor
+    }
+    valor += p.saldo! - ant.saldo! - liq; meses++
+  }
+  return meses ? { valor: r2(valor), meses } : null
+}
+
+/** Mês em que o aporte informado no total contradiz as movimentações, com o rendimento que cada versão implica. */
+export interface Divergencia {
+  ano: number; mes: number; informado: number; movimentado: number
+  saldoInicial: number | null; saldoFinal: number | null
+  rendeSeInformado: number | null; rendeSeMovimentado: number | null
+  /** movimentação cujo sentido, se trocado, faz os dois lados baterem */
+  trocar: Movimentacao | null
+}
+export function divergencias(b: Base, ix: Indices): Divergencia[] {
+  const out: Divergencia[] = []
+  for (const f of b.fluxosConsolidados) {
+    if (f.aportesLiquidos == null) continue
+    const ext = (ix.movPorMes.get(chaveMes(f.ano, f.mes)) ?? []).filter((m) => m.situacao !== 'pendente' && m.origemRecurso === 'externo' && m.valor != null && (TIPOS_ENTRADA.includes(m.tipo) || TIPOS_SAIDA.includes(m.tipo)))
+    if (!ext.length) continue
+    const sinal = (m: Movimentacao) => (TIPOS_ENTRADA.includes(m.tipo) ? m.valor! : -m.valor!)
+    const mov = r2(ext.reduce((s, m) => s + sinal(m), 0))
+    if (Math.abs(mov - f.aportesLiquidos) < 0.01) continue
+    const ini = saldoCarteira(b, ix, ...mesAnterior(f.ano, f.mes)).valor, fim = saldoCarteira(b, ix, f.ano, f.mes).valor
+    const rende = (liq: number) => (ini != null && fim != null ? r2(fim - ini - liq) : null)
+    out.push({
+      ano: f.ano, mes: f.mes, informado: f.aportesLiquidos, movimentado: mov, saldoInicial: ini, saldoFinal: fim,
+      rendeSeInformado: rende(f.aportesLiquidos), rendeSeMovimentado: rende(mov),
+      trocar: ext.find((m) => m.tipo !== 'amortizacao' && Math.abs(mov - 2 * sinal(m) - f.aportesLiquidos!) < 0.01) ?? null,
+    })
+  }
+  return out.sort((x, y) => cmp(y.ano, y.mes, x.ano, x.mes))
+}
+
+/**
+ * O rendimento do mês foge do habitual? Compara a rentabilidade com a mediana dos últimos 12 meses apurados.
+ * Um resgate esquecido aparece aqui, porque vira rendimento negativo. Precisa de 6 meses de histórico.
+ */
+export function rendimentoIncomum(historico: number[], atual: number): { incomum: boolean; habitual: number | null } {
+  const h = historico.slice(-12)
+  if (h.length < 6) return { incomum: false, habitual: null }
+  const mediana = (a: number[]) => { const s = [...a].sort((x, y) => x - y), n = s.length >> 1; return s.length % 2 ? s[n] : (s[n - 1] + s[n]) / 2 }
+  const med = mediana(h)
+  const desvio = 1.4826 * mediana(h.map((x) => Math.abs(x - med)))
+  return { incomum: Math.abs(atual - med) > Math.max(4 * desvio, 0.005), habitual: med }
+}
+
+/** Meses a partir dos quais o valor de um bem, conta ou dívida merece ser revisto. */
+export const MESES_VALOR_ANTIGO = 12
+export interface ValorAntigo { chave: string; tipo: 'bem' | 'conta' | 'divida'; id: string; nome: string; valor: number; desde: string; meses: number; aquisicao: boolean }
+/** Valores que entram no patrimônio mas não são atualizados há muito tempo. Ignora os que o usuário confirmou no último ano. */
+export function valoresAntigos(b: Base, hoje: string): ValorAntigo[] {
+  const [ha, hm] = hoje.split('-').map(Number)
+  const idade = (d: string) => cmp(ha, hm, Number(d.slice(0, 4)), Number(d.slice(5, 7)))
+  const out: ValorAntigo[] = []
+  const add = (tipo: ValorAntigo['tipo'], id: string, nome: string, valor: number, desde: string, minimo: number, aquisicao = false) => {
+    const chave = `valor:${id}`, meses = idade(desde), ac = b.aceites?.find((a) => a.chave === chave)
+    if (meses < minimo || (ac && ac.valorA === valor && idade(ac.criadoEm) < MESES_VALOR_ANTIGO)) return
+    out.push({ chave, tipo, id, nome, valor, desde, meses, aquisicao })
+  }
+  for (const x of b.bens) {
+    if (x.situacao === 'vendido') continue
+    const av = b.avaliacoesBem.filter((a) => a.bemId === x.id && a.data <= hoje).sort((p, q) => q.data.localeCompare(p.data))[0]
+    if (av) add('bem', x.id, x.nome, av.valor, av.data, MESES_VALOR_ANTIGO)
+    else if (x.valorAquisicao != null && x.dataAquisicao) add('bem', x.id, x.nome, x.valorAquisicao, x.dataAquisicao, MESES_VALOR_ANTIGO, true)
+  }
+  for (const c of b.contas.filter((c) => c.ativo)) {
+    const s = b.saldosConta.filter((s) => s.contaId === c.id).sort((p, q) => cmp(q.ano, q.mes, p.ano, p.mes))[0]
+    if (s) add('conta', c.id, c.nome, s.saldo, chaveMes(s.ano, s.mes), MESES_DEFASADO)
+  }
+  for (const d of b.dividas.filter((d) => d.situacao === 'ativa')) {
+    const s = b.saldosDivida.filter((s) => s.dividaId === d.id).sort((p, q) => q.data.localeCompare(p.data))[0]
+    if (s && s.saldoDevedor !== 0) add('divida', d.id, d.nome, s.saldoDevedor, s.data, MESES_DEFASADO)
+  }
+  return out.sort((x, y) => y.valor - x.valor)
 }
 
 // ---------------------------------------------------------------- ativos vigentes num mês
@@ -265,9 +359,9 @@ export function resumoMes(b: Base, ix: Indices, ano: number, mes: number): Resum
   let rentabilidade: number | null = null
   const podeApurar = ini.valor != null && fim.valor != null && liq != null && !divergente && !pend.some((p) => p.startsWith('Movimentações'))
   if (podeApurar) {
-    // nos meses com fluxo consolidado, proventos já estão dentro da variação do saldo;
+    // nos meses com aporte consolidado, proventos já estão dentro da variação do saldo;
     // nos meses manuais, proventos pagos fora da posição somam ao resultado.
-    resultado = r2(fim.valor! - ini.valor! - liq! + (ajuste ?? 0) + (fluxo ? 0 : provFora))
+    resultado = r2(fim.valor! - ini.valor! - liq! + (ajuste ?? 0) + (fluxo?.aportesLiquidos != null ? 0 : provFora))
     const den = ini.valor! + Math.max(liq!, 0)
     rentabilidade = den > 0 ? resultado / den : null
   }

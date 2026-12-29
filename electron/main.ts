@@ -2,7 +2,7 @@
  * Processo principal: abre a janela, guarda os bancos na pasta de dados do usuário e
  * atende a interface por IPC. Não há servidor HTTP nem porta aberta.
  */
-import { app, BrowserWindow, Menu, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, Menu, dialog, ipcMain, screen, shell } from 'electron'
 import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -12,7 +12,7 @@ import * as atualizacao from './atualizacao.ts'
 const DEV_URL = process.env.VITE_DEV_SERVER_URL
 const RAIZ = path.join(__dirname, '..')
 
-/** Pasta de dados do usuário (%APPDATA% no Windows, ~/.local/share no Linux). */
+/** Pasta de dados do usuário (%APPDATA% no Windows, ~/.config no Linux). */
 const pastaDados = (): string => {
   const dir = path.join(app.getPath('userData'), 'dados')
   fs.mkdirSync(dir, { recursive: true })
@@ -44,7 +44,9 @@ async function registrarCanais() {
   // importados só depois que os caminhos dos bancos estão definidos (os módulos abrem o SQLite ao carregar)
   const financas = await import('../core/financas/api.ts')
   const patrimonio = await import('../core/patrimonio/api.ts')
+  const integracao = await import('../core/integracao.ts')
   financas.iniciar()
+  integracao.iniciar()
 
   const modulos: Record<string, Record<string, unknown>> = { fin: financas, pat: patrimonio }
 
@@ -80,9 +82,41 @@ async function registrarCanais() {
   ipcMain.handle('app:info', () => ({ versao: app.getVersion(), pastaDados: pastaDados(), electron: process.versions.electron, node: process.versions.node }))
 }
 
+// ---------- tamanho e posição da janela ----------
+interface EstadoJanela { width: number; height: number; x?: number; y?: number; maximizada?: boolean }
+const arquivoJanela = () => path.join(app.getPath('userData'), 'janela.json')
+
+/** Último tamanho da janela. A posição só vale se ainda cair em algum monitor ligado (no Wayland quem posiciona é o sistema). */
+function lerEstadoJanela(): EstadoJanela {
+  const padrao: EstadoJanela = { width: 1280, height: 860 }
+  try {
+    const e = JSON.parse(fs.readFileSync(arquivoJanela(), 'utf8')) as EstadoJanela
+    if (!(e.width >= 900 && e.height >= 600)) return padrao
+    const visivel = e.x != null && e.y != null && screen.getAllDisplays().some(({ workArea: a }) => e.x! + 100 > a.x && e.x! < a.x + a.width - 100 && e.y! >= a.y && e.y! < a.y + a.height - 50)
+    return visivel ? e : { width: e.width, height: e.height, maximizada: e.maximizada }
+  } catch { return padrao }
+}
+function guardarEstadoJanela(j: BrowserWindow) {
+  try { fs.writeFileSync(arquivoJanela(), JSON.stringify({ ...j.getNormalBounds(), maximizada: j.isMaximized() })) } catch (e) { console.error('[janela]', e) }
+}
+
+/**
+ * Traz a janela para a frente quando o app é aberto de novo. No Wayland o sistema pode ignorar focus() e o app
+ * não fica sabendo que está minimizado; esconder e mostrar cria a superfície outra vez, e a janela reaparece.
+ */
+function mostrarJanela() {
+  const [j] = BrowserWindow.getAllWindows()
+  if (!j) { criarJanela(); return }
+  if (j.isMinimized()) j.restore()
+  if (process.platform === 'linux' && !j.isFocused()) j.hide()
+  j.show()
+  j.focus()
+}
+
 function criarJanela() {
+  const estado = lerEstadoJanela()
   const janela = new BrowserWindow({
-    width: 1280, height: 860, minWidth: 900, minHeight: 600,
+    width: estado.width, height: estado.height, x: estado.x, y: estado.y, minWidth: 900, minHeight: 600,
     title: 'Finanças',
     icon: path.join(RAIZ, 'recursos', 'icone.png'),
     backgroundColor: '#111417',
@@ -94,6 +128,8 @@ function criarJanela() {
       sandbox: false,
     },
   })
+  if (estado.maximizada) janela.maximize()
+  janela.on('close', () => guardarEstadoJanela(janela))
   janela.on('page-title-updated', (e) => e.preventDefault())
   if (DEV_URL) janela.loadURL(DEV_URL)
   else janela.loadFile(path.join(RAIZ, 'dist', 'index.html'))
@@ -106,10 +142,9 @@ function criarJanela() {
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    const [j] = BrowserWindow.getAllWindows()
-    if (j) { if (j.isMinimized()) j.restore(); j.focus() }
-  })
+  let pronto = false
+  // antes de os bancos abrirem não há o que mostrar: a janela aparece sozinha no fim da partida
+  app.on('second-instance', () => { if (pronto) mostrarJanela() })
 
   app.whenReady().then(async () => {
     const dir = pastaDados()
@@ -123,7 +158,19 @@ if (!app.requestSingleInstanceLock()) {
     ]))
     await registrarCanais()
     criarJanela()
+    pronto = true
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) criarJanela() })
+  }).catch((e) => {
+    // sem isto o processo ficava vivo, sem janela, e os cliques seguintes no atalho não faziam nada
+    console.error('[partida]', e)
+    const dados = path.join(app.getPath('userData'), 'dados')
+    const r = dialog.showMessageBoxSync({
+      type: 'error', title: 'Finanças', message: 'O Finanças não conseguiu abrir os seus dados.',
+      detail: `${(e as Error).message ?? String(e)}\n\nNada foi alterado. As cópias de segurança ficam em:\n${path.join(dados, 'backups')}`,
+      buttons: ['Abrir a pasta dos dados', 'Fechar'], defaultId: 0, cancelId: 1,
+    })
+    if (r === 0) void shell.openPath(dados).finally(() => app.exit(1))
+    else app.exit(1)
   })
 
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

@@ -36,3 +36,12 @@ test('FIN-016: o painel abre no mês atual (ou no último anterior com dados), n
   assert.deepEqual(ultimoMesComDados([L({ ano: 2026, mes: 12 })], hoje), { ano: 2026, mes: 12 }, 'só há meses futuros: abre no mais recente')
   assert.deepEqual(ultimoMesComDados([L({ ano: 2025, mes: 12 })], hoje), { ano: 2025, mes: 12 })
 })
+
+test('valores: 13,5 mil não vira 14 mil no eixo; ocultar mascara o Finanças inteiro', async () => {
+  const f = await import('./format.ts')
+  assert.equal(f.fmtCompact(13500), 'R$ 13,5 mil')
+  f.definirOculto(true)
+  assert.ok(![f.fmtBRL(1234.5), f.fmtBRLInt(1234.5), f.fmtCompact(13500)].some((x) => /\d/.test(x)))
+  f.definirOculto(false)
+  assert.match(f.fmtBRL(1234.5), /1\.234,50/)
+})

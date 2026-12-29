@@ -90,7 +90,7 @@ export function AtualizarMes() {
   const pendencias: string[] = []
   if (ant.valor == null) pendencias.push(`Falta o saldo inicial (não há fechamento de ${fmtMesAno(aa, ma)})`)
   if (semSaldo.length && !num(totalCarteira)) pendencias.push(`Falta o saldo final de: ${semSaldo.map((l) => l.inv.nome).join(', ')}`)
-  if (!movsConf && !num(aportesLiq)) pendencias.push('Movimentações do mês ainda não confirmadas (marque a confirmação abaixo ou informe o aporte líquido)')
+  if (!movsConf && num(aportesLiq) == null) pendencias.push('Movimentações do mês ainda não confirmadas (marque a confirmação abaixo ou informe o aporte líquido)')
   const resultadoPrevisto = ant.valor != null && (num(totalCarteira) != null || (!semSaldo.length && linhas.length)) && (movsConf || num(aportesLiq) != null)
     ? (num(totalCarteira) ?? somaSaldos) - ant.valor - (num(aportesLiq) ?? linhas.reduce((s, l) => s + (l.origemRecurso === 'externo' ? (num(l.aplicacao) ?? 0) - (num(l.resgate) ?? 0) : 0), 0)) : null
 

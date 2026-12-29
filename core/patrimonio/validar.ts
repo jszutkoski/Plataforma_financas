@@ -48,6 +48,7 @@ export function validar(t: NomeTabela, o: Obj): string[] {
     case 'saldosDivida': texto('dividaId'); if (!dataOk(o.data)) e.push('data inválida.'); if (!num(o.saldoDevedor) || o.saldoDevedor < 0) e.push('saldoDevedor obrigatório.'); break
     case 'fechamentos': if (!mesOk(o)) e.push('ano/mês inválidos.'); break
     case 'pendencias': texto('descricao'); break
+    case 'aceites': texto('chave'); break
     case 'alteracoes': break
   }
   return e

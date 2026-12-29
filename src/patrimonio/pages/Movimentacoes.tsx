@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Link } from 'react-router'
 import { useStore } from '@pat/lib/store'
 import { useStore as useFin } from '@fin/lib/store'
 import { api } from '@pat/lib/api'
@@ -11,7 +12,8 @@ import { TIPOS_MOV, TIPO_MOV_LABEL, ORIGEM_RECURSO_LABEL, type Movimentacao } fr
 export function Movimentacoes() {
   const { base, ix, recarregar, aviso, anos, info } = useStore()
   const fin = useFin()
-  const [ano, setAno] = useState<string>('')
+  // abre no ano mais recente com movimentações, não no histórico inteiro
+  const [ano, setAno] = useState<string>(() => { const a = base.movimentacoes.reduce((m, x) => Math.max(m, x.ano ?? 0), 0); return a ? String(a) : '' })
   const [tipo, setTipo] = useState('')
   const [invId, setInvId] = useState('')
   const [sit, setSit] = useState('')
@@ -58,10 +60,12 @@ export function Movimentacoes() {
                     <td className="text-right tnum text-xs">{fmtQtd(m.quantidade)}</td><td className="text-right"><Valor v={m.preco} vazio="" /></td><td className="text-right"><Valor v={m.valor} vazio="—" /></td><td className="text-right"><Valor v={m.taxas} vazio="" /></td>
                     <td className="text-xs text-muted">{m.origemRecurso === 'nao_informado' ? '' : ORIGEM_RECURSO_LABEL[m.origemRecurso]}</td>
                     <td><Tag s={m.situacao} title={m.observacoes ?? undefined} /></td>
-                    <td className="text-xs text-muted" title={m.origemArquivo ?? undefined}>{m.origem}{m.financasId && <span className="tag-ok"> · Finanças</span>}</td>
+                    <td className="text-xs text-muted" title={m.origemArquivo ?? undefined}>{m.origem?.startsWith('financas:') ? 'Finanças' : m.origem}{m.financasId && !m.origem?.startsWith('financas:') && <span className="tag-ok"> · Finanças</span>}</td>
                     <td className="text-right whitespace-nowrap">
                       {info?.financas.disponivel && !m.financasId && m.origemRecurso === 'externo' && ['aplicacao', 'compra', 'resgate', 'venda', 'amortizacao'].includes(m.tipo) && m.data && <button className="btn-ghost !py-0.5 !px-2 text-xs" title="Criar o lançamento de caixa correspondente no app Finanças" disabled={!!registrando} onClick={() => registrarFinancas(m)}>→ Finanças</button>}
-                      <button className="btn-ghost !py-0.5 !px-2 text-xs" onClick={() => setForm(m)}>Editar</button> <button className="btn-ghost !py-0.5 !px-2 text-xs" onClick={() => setExcluir(m)}>Excluir</button>
+                      {m.financasId && m.origem === `financas:${m.financasId}`
+                        ? <Link className="btn-ghost !py-0.5 !px-2 text-xs" to={`/financas/lancamentos?id=${encodeURIComponent(m.financasId)}`}>Abrir no Finanças</Link>
+                        : <><button className="btn-ghost !py-0.5 !px-2 text-xs" onClick={() => setForm(m)}>Editar</button> <button className="btn-ghost !py-0.5 !px-2 text-xs" onClick={() => setExcluir(m)}>Excluir</button></>}
                     </td>
                   </tr>
                 ))}
@@ -73,7 +77,7 @@ export function Movimentacoes() {
       </Card>
       {form && <MovimentacaoForm mov={form === 'nova' ? undefined : form} onFechar={() => setForm(null)} onSalvo={async () => { setForm(null); await recarregar() }} />}
       <Confirm aberto={!!excluir} titulo="Excluir movimentação" perigoso confirmar="Excluir" onCancelar={() => setExcluir(null)} mensagem={<>Excluir {excluir && TIPO_MOV_LABEL[excluir.tipo]} de <Valor v={excluir?.valor} /> ({excluir?.data ? fmtData(excluir.data) : 'sem data'})? A exclusão fica no histórico de alterações.{excluir?.financasId && <> O lançamento de caixa que ela criou no Finanças também será excluído.</>}</>}
-        onConfirmar={async () => { try { await api.excluir('movimentacoes', excluir!.id, 'exclusão manual'); setExcluir(null); aviso('Movimentação excluída.'); await recarregar() } catch (e) { aviso((e as Error).message, 'erro') } }} />
+        onConfirmar={async () => { try { await api.excluir('movimentacoes', excluir!.id, 'exclusão manual'); setExcluir(null); aviso('Movimentação excluída.'); await Promise.all([recarregar(), fin.recarregar()]) } catch (e) { aviso((e as Error).message, 'erro') } }} />
     </div>
   )
 }

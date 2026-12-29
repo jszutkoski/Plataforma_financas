@@ -4,15 +4,21 @@ const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' 
 const brlInt = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
 const num = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2, minimumFractionDigits: 2 })
 
-export const fmtBRL = (v: number | null | undefined): string => brl.format(v ?? 0)
-export const fmtBRLInt = (v: number | null | undefined): string => brlInt.format(v ?? 0)
+/** "Ocultar valores" (Shell): todo valor formatado do Finanças vira uma máscara. CSV e formulários não passam por aqui. */
+let oculto = false
+export const definirOculto = (v: boolean): void => { oculto = v }
+const MASCARA = 'R$ ••••'
+
+export const fmtBRL = (v: number | null | undefined): string => (oculto ? MASCARA : brl.format(v ?? 0))
+export const fmtBRLInt = (v: number | null | undefined): string => (oculto ? MASCARA : brlInt.format(v ?? 0))
 export const fmtNum = (v: number): string => num.format(v)
 /** Abreviado para eixos: R$ 1,2 mil / R$ 12 mil */
 export const fmtCompact = (v: number): string => {
+  if (oculto) return '••••'
   const a = Math.abs(v)
   const s = v < 0 ? '-' : ''
   if (a >= 1_000_000) return `${s}R$ ${(a / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mi`
-  if (a >= 1_000) return `${s}R$ ${(a / 1_000).toLocaleString('pt-BR', { maximumFractionDigits: a >= 10_000 ? 0 : 1 })} mil`
+  if (a >= 1_000) return `${s}R$ ${(a / 1_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil`
   return `${s}R$ ${a.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`
 }
 export const fmtPct = (v: number, digits = 0): string => `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: digits, minimumFractionDigits: digits })}%`

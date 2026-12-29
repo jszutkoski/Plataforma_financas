@@ -32,5 +32,11 @@ export const api = {
   conciliacao: () => chamar<Conciliacao>('pat:conciliacao'),
   criarMovimentacaoDoFinancas: (lancamentoId: string, investimentoId: string) => chamar<Movimentacao>('pat:criarMovimentacaoDoFinancas', { lancamentoId, investimentoId }),
   vincularFinancas: (movimentacaoId: string, lancamentoId: string) => chamar<Movimentacao>('pat:vincularFinancas', { movimentacaoId, lancamentoId }),
+  aceitar: (itens: { chave: string; valorA: number | null; valorB: number | null }[]) => chamar<{ ok: true }>('pat:aceitar', { itens }),
+  desfazerAceite: (chave: string) => chamar<{ ok: true }>('pat:desfazerAceite', { chave }),
+  trocarSentido: (movimentacaoId: string) => chamar<Movimentacao>('pat:trocarSentido', { movimentacaoId }),
+  valerPatrimonio: (ano: number, mes: number) => chamar<{ lancamentos: number }>('pat:valerPatrimonio', { ano, mes }),
+  valerFinancas: (ano: number, mes: number) => chamar<{ ok: true }>('pat:valerFinancas', { ano, mes }),
+  arquivarPendencias: () => chamar<{ arquivadas: number }>('pat:arquivarPendencias'),
   financasLancamento: (movimentacaoId: string) => chamar<{ ok: true; financasId: string; jaExistia?: boolean }>('pat:financasLancamento', { movimentacaoId }),
 }

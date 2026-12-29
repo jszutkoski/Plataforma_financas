@@ -134,6 +134,10 @@ CREATE TABLE IF NOT EXISTS ajustes_projecao (
 if (!(db.prepare("PRAGMA table_info(lancamentos)").all() as { name: string }[]).some((c) => c.name === 'parcelamento_id')) {
   db.exec('ALTER TABLE lancamentos ADD COLUMN parcelamento_id TEXT')
 }
+// migração: investimento do Patrimônio ligado a um aporte ou resgate
+if (!(db.prepare("PRAGMA table_info(lancamentos)").all() as { name: string }[]).some((c) => c.name === 'investimento_id')) {
+  db.exec('ALTER TABLE lancamentos ADD COLUMN investimento_id TEXT')
+}
 
 /** Garante um projeto para cada nome usado por custos fora do fluxo (ex.: custos vindos de uma importação). */
 export function garantirProjetosDosRazoes() {
@@ -199,6 +203,7 @@ export function rowToLancamento(r: Row): Lancamento {
     ledger: (r.ledger as string) ?? null,
     recorrenciaId: (r.recorrencia_id as string) ?? null,
     parcelamentoId: (r.parcelamento_id as string) ?? null,
+    investimentoId: (r.investimento_id as string) ?? null,
     criadoEm: r.criado_em as string,
     atualizadoEm: r.atualizado_em as string,
   }
@@ -230,8 +235,10 @@ export function validarLancamento(input: Partial<LancamentoInput>): string[] {
 
 const insertLanc = db.prepare(`INSERT INTO lancamentos
  (id, data, ano, mes, descricao, tipo, valor, grupo, categoria, subcategoria, conta, forma_pagamento, parcela, total_parcelas,
-  observacoes, origem, origem_arquivo, dia_conhecido, fora_do_fluxo, ledger, recorrencia_id, parcelamento_id, criado_em, atualizado_em)
- VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+  observacoes, origem, origem_arquivo, dia_conhecido, fora_do_fluxo, ledger, recorrencia_id, parcelamento_id, investimento_id, criado_em, atualizado_em)
+ VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+
+const investimentoDo = (i: LancamentoInput): string | null => (i.tipo === 'investimento' || i.tipo === 'resgate' ? i.investimentoId ?? null : null)
 
 const GRUPOS_DE_DESPESA: Grupo[] = ['Fixas', 'Variáveis', 'Extras', 'Adicionais']
 
@@ -263,7 +270,7 @@ export function inserirLancamento(input: LancamentoInput, opts: { criadoEm?: str
     input.categoria ?? null, input.subcategoria ?? null, input.conta ?? null, input.formaPagamento ?? null,
     input.parcela ?? null, input.totalParcelas ?? null, input.observacoes ?? null, input.origem ?? 'manual',
     input.origemArquivo ?? null, input.diaConhecido === false ? 0 : 1, input.foraDoFluxo ? 1 : 0, input.ledger ?? null,
-    input.recorrenciaId ?? null, input.parcelamentoId ?? null, opts.criadoEm ?? now, now,
+    input.recorrenciaId ?? null, input.parcelamentoId ?? null, investimentoDo(input), opts.criadoEm ?? now, now,
   )
   return rowToLancamento(db.prepare('SELECT * FROM lancamentos WHERE id = ?').get(id) as Row)
 }
@@ -276,11 +283,11 @@ export function atualizarLancamento(id: string, input: LancamentoInput): Lancame
   const mes = input.mes ?? Number(input.data.slice(5, 7))
   const grupo = input.foraDoFluxo ? 'Fora do fluxo' : grupoPadrao(input.tipo, input.grupo, input.categoria)
   db.prepare(`UPDATE lancamentos SET data=?, ano=?, mes=?, descricao=?, tipo=?, valor=?, grupo=?, categoria=?, subcategoria=?, conta=?,
-    forma_pagamento=?, parcela=?, total_parcelas=?, observacoes=?, dia_conhecido=?, fora_do_fluxo=?, ledger=?, parcelamento_id=?, atualizado_em=? WHERE id=?`).run(
+    forma_pagamento=?, parcela=?, total_parcelas=?, observacoes=?, dia_conhecido=?, fora_do_fluxo=?, ledger=?, parcelamento_id=?, investimento_id=?, atualizado_em=? WHERE id=?`).run(
     input.data, ano, mes, input.descricao.trim(), input.tipo, Math.round(input.valor * 100) / 100, grupo, input.categoria ?? null,
     input.subcategoria ?? null, input.conta ?? null, input.formaPagamento ?? null, input.parcela ?? null, input.totalParcelas ?? null,
     input.observacoes ?? null, input.diaConhecido === false ? 0 : 1, input.foraDoFluxo ? 1 : 0, input.ledger ?? null,
-    input.parcelamentoId ?? (existente.parcelamento_id as string | null) ?? null, now, id,
+    input.parcelamentoId ?? (existente.parcelamento_id as string | null) ?? null, investimentoDo(input), now, id,
   )
   return rowToLancamento(db.prepare('SELECT * FROM lancamentos WHERE id = ?').get(id) as Row)
 }

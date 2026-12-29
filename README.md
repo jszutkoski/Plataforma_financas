@@ -148,7 +148,7 @@ Como as duas seções vivem no mesmo processo, a integração entre elas é cham
 
 ```bash
 npm run dev        # Vite com recarga automática + Electron
-npm test           # 66 testes: núcleo, cálculos, importação, persistência, tendência, conciliação e busca
+npm test           # testes: núcleo, cálculos, importação, persistência, tendência, conciliação e busca
 npm run typecheck  # interface e processo principal
 npm run build      # compila interface (dist/) e processo principal (dist-electron/)
 ```

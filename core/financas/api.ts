@@ -21,6 +21,15 @@ export function iniciar() {
   if (inicial.categorias) console.log(`[financas] ${inicial.categorias} categorias padrão criadas.`)
 }
 
+// ---------- aviso de mudança (integração com o Patrimônio) ----------
+let ouvinte: ((o?: { apagar: boolean }) => void) | null = null
+let silencio = 0
+/** A integração se inscreve aqui: é chamada depois de cada gravação que pode mexer em aportes e resgates. */
+export const aoMudar = (fn: ((o?: { apagar: boolean }) => void) | null): void => { ouvinte = fn }
+/** Executa sem avisar: usado quando a mudança já parte do Patrimônio. */
+export function semAviso<T>(fn: () => T): T { silencio++; try { return fn() } finally { silencio-- } }
+function avisar(o?: { apagar: boolean }) { if (ouvinte && !silencio) ouvinte(o) }
+
 // ---------- lançamentos ----------
 export const lancamentos = () => listarLancamentos()
 
@@ -29,6 +38,7 @@ export function criarLancamento(input: LancamentoInput) {
   if (erros.length) errosDeValidacao(erros)
   const l = inserirLancamento({ ...input, origem: input.origem ?? 'manual' })
   if (!l.foraDoFluxo) garantirCategoria(l.tipo, l.grupo, l.categoria, l.subcategoria)
+  avisar()
   return l
 }
 
@@ -46,6 +56,7 @@ export function lote({ itens = [], origemArquivo = null }: { itens: LancamentoIn
     })
     garantirProjetosDosRazoes() // custos importados criam o projeto correspondente
   })
+  avisar()
   return { criados: criados.length, rejeitados }
 }
 
@@ -57,6 +68,7 @@ export function parcelamento({ base, valorTotal, totalParcelas, dataInicio, parc
   if (erros.length) errosDeValidacao(erros)
   const r = gerarParcelamento(base, valorTotal, totalParcelas, dataInicio, parcelamentoId ?? null)
   if (!base.foraDoFluxo) garantirCategoria(base.tipo, base.grupo, base.categoria, base.subcategoria)
+  avisar()
   return r
 }
 
@@ -88,12 +100,14 @@ export function atualizarLanc({ id, input }: { id: string; input: LancamentoInpu
   const l = atualizarLancamento(id, input)
   if (!l) erro('Lançamento não encontrado.')
   if (!l!.foraDoFluxo) garantirCategoria(l!.tipo, l!.grupo, l!.categoria, l!.subcategoria)
+  avisar()
   return l!
 }
 
 export function excluirLancamento({ id }: { id: string }) {
   const r = db.prepare('DELETE FROM lancamentos WHERE id = ?').run(id)
   if (!r.changes) erro('Lançamento não encontrado.')
+  avisar()
   return { ok: true as const }
 }
 
@@ -101,7 +115,17 @@ export function duplicarLancamento({ id, data }: { id: string; data?: string }) 
   const row = db.prepare('SELECT * FROM lancamentos WHERE id = ?').get(id) as Row | undefined
   if (!row) erro('Lançamento não encontrado.')
   const orig = rowToLancamento(row!)
-  return inserirLancamento({ ...orig, id: undefined, data: data ?? orig.data, ano: undefined, mes: undefined, origem: `cópia de ${orig.id}`, origemArquivo: null, recorrenciaId: null, parcelamentoId: null, parcela: null, totalParcelas: null })
+  const l = inserirLancamento({ ...orig, id: undefined, data: data ?? orig.data, ano: undefined, mes: undefined, origem: `cópia de ${orig.id}`, origemArquivo: null, recorrenciaId: null, parcelamentoId: null, parcela: null, totalParcelas: null })
+  avisar()
+  return l
+}
+
+/** Escolhe a qual investimento do Patrimônio um aporte ou resgate pertence. */
+export function definirInvestimento({ id, investimentoId }: { id: string; investimentoId: string | null }) {
+  const r = db.prepare("UPDATE lancamentos SET investimento_id = ?, atualizado_em = ? WHERE id = ? AND tipo IN ('investimento','resgate')").run(investimentoId, new Date().toISOString(), id)
+  if (!r.changes) erro('Lançamento de investimento ou resgate não encontrado.')
+  avisar()
+  return { ok: true as const }
 }
 
 // ---------- categorias ----------
@@ -311,6 +335,7 @@ export function gerarRecorrencias({ ano, mes }: { ano: number; mes: number }) {
     })
     criados.push(l.id)
   } })
+  avisar()
   return { criados: criados.length }
 }
 
@@ -342,7 +367,7 @@ export function restaurar({ b, modo = 'substituir' }: { b: Backup; modo: 'substi
   if (b?.versao !== 1 || !Array.isArray(b.lancamentos)) erro('Arquivo de backup inválido.')
   // substituir apaga tudo: antes, guarda uma cópia do banco atual
   const copia = modo === 'substituir' ? copiaDeSeguranca('antes-de-restaurar') : null
-  return transacao(() => {
+  const r = transacao(() => {
     if (modo === 'substituir') {
       db.exec('DELETE FROM lancamentos; DELETE FROM categorias; DELETE FROM contas; DELETE FROM recorrencias; DELETE FROM projetos; DELETE FROM ajustes_projecao;')
     }
@@ -360,6 +385,8 @@ export function restaurar({ b, modo = 'substituir' }: { b: Backup; modo: 'substi
     garantirProjetosDosRazoes() // backups antigos (sem projetos) ganham um projeto por nome de custo
     return { ok: true as const, lancamentos: n, copia }
   })
+  avisar({ apagar: false })
+  return r
 }
 
 /** Cópia do arquivo .db em backups/, ao lado do banco (backup físico, consistente mesmo com gravações pendentes). */
@@ -373,6 +400,7 @@ export function limpar({ confirmar }: { confirmar: string }) {
   if (confirmar !== 'APAGAR TUDO') erro('Confirmação inválida.')
   const copia = copiaDeSeguranca('antes-de-apagar')
   transacao(() => db.exec('DELETE FROM lancamentos; DELETE FROM categorias; DELETE FROM contas; DELETE FROM recorrencias; DELETE FROM projetos; DELETE FROM ajustes_projecao;'))
+  avisar({ apagar: false })
   return { ok: true as const, copia }
 }
 

@@ -55,6 +55,8 @@ export interface Lancamento {
   recorrenciaId: string | null
   /** Agrupa as parcelas de uma mesma compra parcelada. */
   parcelamentoId: string | null
+  /** Aporte ou resgate: investimento do Patrimônio escolhido à mão (vazio = o app deduz pela subcategoria). */
+  investimentoId?: string | null
   criadoEm: string
   atualizadoEm: string
 }

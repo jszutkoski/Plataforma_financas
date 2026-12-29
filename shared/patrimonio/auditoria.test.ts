@@ -78,3 +78,12 @@ test('PAT-005: saldo repetido há 3 meses ou mais é apontado como desatualizado
   assert.deepEqual(patrimonioEm(b, indexar(b), 2025, 8).defasados, [])
   assert.deepEqual(patrimonioEm(b, indexar(b), 2025, 9).defasados, [{ nome: 'CC', desde: '2025-06' }])
 })
+
+test('rendimento incomum: um resgate esquecido foge da mediana; oscilação normal não', async () => {
+  const { rendimentoIncomum } = await import('./calc.ts')
+  const h = [0.0111, 0.0125, 0.0108, 0.0127, 0.0111, 0.0117, 0.0132, 0.0109, 0.0116, 0.0112]
+  assert.equal(rendimentoIncomum(h, 0.0119).incomum, false)
+  assert.equal(rendimentoIncomum(h, -0.0398).incomum, true)
+  assert.equal(rendimentoIncomum([0.1, -0.2, 0.05, 0.12, -0.08, 0.03], -0.1).incomum, false, 'carteira que oscila muito tolera mais')
+  assert.deepEqual(rendimentoIncomum([0.01, 0.01], -1), { incomum: false, habitual: null }, 'sem histórico não acusa')
+})

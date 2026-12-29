@@ -26,7 +26,7 @@ export function Dados() {
       <h1 className="text-lg font-semibold">Dados</h1>
       <Card title="Onde os dados ficam">
         <ul className="text-sm space-y-1 text-ink-2">
-          <li>Tudo fica em um arquivo SQLite <strong>neste computador</strong>: <code className="text-xs">{info?.banco}</code>. A API escuta só em 127.0.0.1; nada é enviado para a internet.</li>
+          <li>Tudo fica em um arquivo SQLite <strong>neste computador</strong>: <code className="text-xs">{info?.banco}</code>. Não há servidor nem porta aberta, e nada é enviado para a internet.</li>
           <li>Armazenamento local <strong>não sincroniza</strong> entre dispositivos. Para levar os dados a outro computador, baixe o backup JSON e restaure lá.</li>
           <li>Registros: {Object.entries(contagens).map(([k, v]) => `${k} ${v}`).join(' · ')}.</li>
           <li>Não guarde senhas ou dados de acesso aqui — só valores e datas.</li>

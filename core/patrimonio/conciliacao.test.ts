@@ -24,7 +24,8 @@ test('conciliação: situação de cada mês, desde o início do Finanças', () 
   const c = api.conciliacao()
   assert.equal(c.inicio, '2026-01')
   const sit = Object.fromEntries(c.meses.map((m) => [`${m.ano}-${m.mes}`, m.situacao]))
-  assert.deepEqual(sit, { '2026-4': 'nao_importado', '2026-3': 'confere', '2026-2': 'so_patrimonio' })
+  // abril não tem aporte no total, mas a movimentação e o lançamento têm o mesmo valor
+  assert.deepEqual(sit, { '2026-4': 'confere', '2026-3': 'confere', '2026-2': 'so_patrimonio' })
   const mar = c.meses.find((m) => m.mes === 3)!
   assert.deepEqual([mar.investimentos, mar.resgates, mar.liquido, mar.aporte, mar.diferenca], [1000, 200, 800, 800, 0])
   assert.equal(c.semLancamento.length, 1, 'a movimentação de 2025 fica de fora da lista')

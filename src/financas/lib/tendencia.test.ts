@@ -1,7 +1,7 @@
 /** Tendência por categoria. Dados sintéticos. */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { serieCategoria, totaisPorAno } from './tendencia.ts'
+import { mediaComGasto, serieCategoria, totaisPorAno } from './tendencia.ts'
 import type { Lancamento } from '@fin-shared/types'
 
 let seq = 0
@@ -16,4 +16,10 @@ test('tendência: meses sem gasto entram como zero; média móvel de 3 meses; to
   assert.deepEqual(s.map((x) => x.media3), [null, null, 666.67, 1333.33, 2000, 1333.33])
   assert.deepEqual(totaisPorAno(hist, 'Habitação', null), [{ ano: 2026, total: 3000, meses: 3 }])
   assert.deepEqual(serieCategoria(hist, 'Alimentação', 'Feira', { ano: 2026, mes: 9 }, 2).map((x) => x.valor), [0, 0])
+})
+
+test('tendência: a média ignora meses sem registro', () => {
+  const s = serieCategoria(hist, 'Alimentação', null, { ano: 2026, mes: 10 }, 6)
+  assert.deepEqual(mediaComGasto(s), { media: 2000, meses: 3 }) // e não 1.000, a soma dividida por 6
+  assert.deepEqual(mediaComGasto([]), { media: 0, meses: 0 })
 })

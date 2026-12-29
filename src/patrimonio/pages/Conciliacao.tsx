@@ -12,6 +12,8 @@ const SITUACAO: Record<SituacaoConciliacao, { rotulo: string; classe: string; di
   diferente: { rotulo: 'valor diferente', classe: 'tag-warn', dica: 'Os dois lados têm valores, mas não batem.' },
   nao_importado: { rotulo: 'não importado', classe: 'tag-warn', dica: 'Há lançamentos no Finanças, mas o Patrimônio não tem aporte no mês.' },
   so_patrimonio: { rotulo: 'só no Patrimônio', classe: 'tag-warn', dica: 'O Patrimônio tem aporte ou movimentação, e o Finanças não tem lançamento de investimento no mês.' },
+  aceito: { rotulo: 'conferido', classe: 'text-muted', dica: 'Diferença conferida e aceita.' },
+  sem_controle: { rotulo: 'fora do período', classe: 'text-muted', dica: 'O Finanças não acompanhava investimentos neste período.' },
   desatualizado: { rotulo: 'Finanças mudou', classe: 'tag-warn', dica: 'O valor bate, mas os lançamentos do Finanças mudaram depois da importação.' },
 }
 

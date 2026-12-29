@@ -3,15 +3,15 @@
  * A ponte com o Finanças deixou de ser rede: os dois núcleos vivem no mesmo processo.
  */
 import {
-  db, DB_PATH, TABELAS, type NomeTabela, listar, obter, salvar, excluir, contar, transacao, getMeta,
+  db, DB_PATH, TABELAS, type NomeTabela, listar, obter, salvar, excluir, contar, transacao, getMeta, setMeta,
   gerarBackup, restaurarBackup, registrarAlteracao, newId, copiaDeSeguranca,
 } from './db.ts'
 import { validar } from './validar.ts'
 import { ErroApp, erro, errosDeValidacao } from '../erros.ts'
 import * as financas from '../financas/api.ts'
 import { DB_PATH as FINANCAS_DB } from '../financas/db.ts'
-import type { Backup, Info, Movimentacao, Posicao, FluxoConsolidado, Fechamento, Conta, Conciliacao } from '../../shared/patrimonio/types.ts'
-import { chaveMes } from '../../shared/patrimonio/types.ts'
+import type { Aceite, Investimento, Backup, Info, Movimentacao, Posicao, FluxoConsolidado, Fechamento, Conta, Conciliacao } from '../../shared/patrimonio/types.ts'
+import { chaveMes, mesSeguinte, MESES_SEM_CONTROLE } from '../../shared/patrimonio/types.ts'
 import type { Lancamento } from '../../shared/financas/types.ts'
 
 type Obj = Record<string, unknown>
@@ -83,6 +83,8 @@ export function atualizar({ t, id, item: corpoBruto }: { t: string; id: string; 
   try {
     return transacao(() => {
       const r = salvar<Obj>(n!, item)
+      // salvar sem mudar nada não é uma correção: fica fora do histórico
+      if (iguais(atual!, r)) return r
       if (motivo || periodoDe(atual!) || periodoDe(item)) {
         const periodos = [...new Set([periodoDe(atual!), periodoDe(item)].filter((x): x is string => !!x))]
         registrarAlteracao({ entidade: n!, entidadeId: id, descricao: `Edição de ${n}`, antes: atual!, depois: r, motivo: (motivo as string) ?? null, periodosAfetados: periodos })
@@ -100,7 +102,12 @@ export function atualizar({ t, id, item: corpoBruto }: { t: string; id: string; 
 function removerLancamentoDoFinancas(m: Movimentacao) {
   if (!m.financasId) return
   const l = (financas.lancamentos() as Lancamento[]).find((x) => x.id === m.financasId)
-  if (l && l.origem === `patrimonio:${m.id}`) financas.excluirLancamento({ id: l.id })
+  if (l && l.origem === `patrimonio:${m.id}`) financas.semAviso(() => financas.excluirLancamento({ id: l.id }))
+}
+
+/** Movimentação que veio do Finanças só muda por lá: apagada aqui, ela voltaria no próximo lançamento. */
+function recusarSeVemDoFinancas(m: Movimentacao | null) {
+  if (m?.financasId && m.origem === `financas:${m.financasId}`) erro('Esta movimentação vem de um lançamento do Finanças. Altere ou exclua o lançamento lá, e ela acompanha.')
 }
 
 export function remover({ t, id, motivo }: { t: string; id: string; motivo?: string }) {
@@ -108,6 +115,7 @@ export function remover({ t, id, motivo }: { t: string; id: string; motivo?: str
   somenteLeitura(n!)
   const atual = obter<Obj>(n!, id)
   if (!atual) erro('Registro não encontrado.')
+  if (n === 'movimentacoes') recusarSeVemDoFinancas(atual as unknown as Movimentacao)
   transacao(() => {
     if (n === 'investimentos') {
       for (const p of listar<Posicao>('posicoes', 'investimento_id = ?', [id])) excluir('posicoes', p.id)
@@ -123,8 +131,13 @@ export function remover({ t, id, motivo }: { t: string; id: string; motivo?: str
   return { ok: true as const }
 }
 
+function iguais(a: Obj, b: Obj): boolean {
+  const limpo = ({ criadoEm: _c, atualizadoEm: _a, ...o }: Obj) => JSON.stringify(Object.entries(o).sort(([x], [y]) => x.localeCompare(y)))
+  return limpo(a) === limpo(b)
+}
+
 function prefixo(t: NomeTabela): string {
-  return ({ investimentos: 'inv', posicoes: 'pos', posicoesConsolidadas: 'pc', movimentacoes: 'mov', fluxosConsolidados: 'fc', contas: 'cta', saldosConta: 'sc', bens: 'bem', avaliacoesBem: 'av', dividas: 'div', saldosDivida: 'sd', fechamentos: 'fech', alteracoes: 'alt', pendencias: 'pend' } as Record<string, string>)[t] ?? 'x'
+  return ({ investimentos: 'inv', posicoes: 'pos', posicoesConsolidadas: 'pc', movimentacoes: 'mov', fluxosConsolidados: 'fc', contas: 'cta', saldosConta: 'sc', bens: 'bem', avaliacoesBem: 'av', dividas: 'div', saldosDivida: 'sd', fechamentos: 'fech', alteracoes: 'alt', pendencias: 'pend', aceites: 'ace' } as Record<string, string>)[t] ?? 'x'
 }
 function periodoDe(o: Obj | null): string | null {
   if (!o) return null
@@ -163,6 +176,31 @@ interface FechamentoCorpo {
   saldosConta?: { contaId: string; saldo: number }[]
   saldosDivida?: { dividaId: string; saldo: number }[]
 }
+const reais = (v: number) => `${v < 0 ? '−' : ''}R$ ${Math.abs(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+
+/** Aplicações − resgates com dinheiro de conta registrados no mês; null quando não há nenhum. */
+function liquidoExterno(ano: number, mes: number): number | null {
+  const ms = listar<Movimentacao>('movimentacoes', 'ano = ? AND mes = ?', [ano, mes]).filter((m) => m.situacao !== 'pendente' && m.origemRecurso === 'externo' && m.valor != null && [...ENTRADAS, ...SAIDAS].includes(m.tipo))
+  return ms.length ? r2c(ms.reduce((s, m) => s + (ENTRADAS.includes(m.tipo) ? m.valor! : -m.valor!), 0)) : null
+}
+
+/**
+ * Grava só o que foi informado e preserva o resto do mês (ajuste, Ibovespa, resultado importado, vínculo com
+ * o Finanças). Antes, salvar de novo um mês apagava esses campos.
+ */
+function salvarFluxo(ano: number, mes: number, novo: Partial<FluxoConsolidado>) {
+  const id = `fc-${ano}-${String(mes).padStart(2, '0')}`
+  const ex = obter<FluxoConsolidado>('fluxosConsolidados', id)
+  const informado = Object.fromEntries(Object.entries(novo).filter(([, v]) => v !== undefined)) as Partial<FluxoConsolidado>
+  const mudouAporte = 'aportesLiquidos' in informado && (informado.aportesLiquidos ?? null) !== (ex?.aportesLiquidos ?? null)
+  const it: Obj = { ...(ex ?? {}), ...informado, id, ano, mes }
+  if (ex && !mudouAporte) { it.origem = ex.origem; it.origemArquivo = ex.origemArquivo; it.financasIds = ex.financasIds; it.observacoes = ex.observacoes }
+  else { it.origem = informado.origem ?? 'manual'; it.financasIds = informado.financasIds ?? [] }
+  const vazio = (['aportesLiquidos', 'proventos', 'resultadoInformado', 'retornoInformado', 'ibov', 'ajuste'] as const).every((k) => it[k] == null)
+  if (vazio) { if (ex) excluir('fluxosConsolidados', id); return }
+  salvar('fluxosConsolidados', normalizar('fluxosConsolidados', it))
+}
+
 const ultimoDiaDoMes = (ano: number, mes: number) => `${chaveMes(ano, mes)}-${String(new Date(ano, mes, 0).getDate()).padStart(2, '0')}`
 
 /** Fechamento do mês num único passo: ou tudo é gravado, ou nada (inclusive com erro de validação em uma linha). */
@@ -187,7 +225,7 @@ export function fechamento(c: FechamentoCorpo) {
           registrarAlteracao({ entidade: 'posicoes', entidadeId: ex.id, descricao: 'Correção de posição em mês já confirmado', antes: ex, depois: it, motivo: c.motivo ?? null, periodosAfetados: [chaveMes(c.ano, c.mes)] })
         salvar('posicoes', it); nPos++
       }
-      for (const id of c.excluirMovimentacoes ?? []) { const m = obter<Movimentacao>('movimentacoes', id); if (m) removerLancamentoDoFinancas(m); excluir('movimentacoes', id) }
+      for (const id of c.excluirMovimentacoes ?? []) { const m = obter<Movimentacao>('movimentacoes', id); recusarSeVemDoFinancas(m); if (m) removerLancamentoDoFinancas(m); excluir('movimentacoes', id) }
       for (const m of c.movimentacoes) {
         const it = normalizar('movimentacoes', { ...m, id: m.id || newId('mov'), origem: m.origem ?? 'manual' })
         const e = validarComReferencias('movimentacoes', it); if (e.length) { erros.push(...e); continue }
@@ -197,7 +235,12 @@ export function fechamento(c: FechamentoCorpo) {
         const inv = obter<Obj>('investimentos', enc.investimentoId)
         if (inv) salvar('investimentos', { ...inv, situacao: 'encerrado', dataEncerramento: enc.data })
       }
-      if (c.fluxo) salvar('fluxosConsolidados', normalizar('fluxosConsolidados', { ...c.fluxo, ano: c.ano, mes: c.mes, origem: c.fluxo.origem ?? 'manual' }))
+      if (c.fluxo) salvarFluxo(c.ano, c.mes, c.fluxo)
+      if (c.fluxo?.aportesLiquidos != null) {
+        // o mesmo número não pode dizer duas coisas: aporte no total e resgate na linha (ou valores diferentes)
+        const liq = liquidoExterno(c.ano, c.mes)
+        if (liq != null && Math.abs(liq - c.fluxo.aportesLiquidos) > 0.005) erros.push(`O aporte líquido informado (${reais(c.fluxo.aportesLiquidos)}) não bate com as aplicações e resgates do mês (${reais(liq)}).`)
+      }
       const fech = salvar<Fechamento>('fechamentos', { id: `fech-${c.ano}-${String(c.mes).padStart(2, '0')}`, ano: c.ano, mes: c.mes, status: c.status, movimentacoesConfirmadas: !!c.movimentacoesConfirmadas, observacoes: c.observacoes ?? null, confirmadoEm: c.status === 'confirmado' ? new Date().toISOString() : anterior?.confirmadoEm ?? null })
       if (c.status === 'confirmado') {
         // posições informadas passam a confirmadas
@@ -344,11 +387,11 @@ export function financasLancamento({ movimentacaoId }: { movimentacaoId: string 
   const origem = `patrimonio:${m!.id}`
   const existente = (financas.lancamentos() as Lancamento[]).find((l) => l.origem === origem)
   if (existente) { salvar('movimentacoes', { ...m!, financasId: existente.id }); return { ok: true as const, jaExistia: true, financasId: existente.id } }
-  const l = financas.criarLancamento({
+  const l = financas.semAviso(() => financas.criarLancamento({
     data: m!.data!, descricao: `${entrada ? 'Aporte' : 'Resgate'} — ${(inv?.nome as string) ?? 'investimento'}`, tipo: entrada ? 'investimento' : 'resgate', valor: m!.valor!,
     grupo: 'Investimentos', categoria: 'Investimentos', subcategoria: categoriaFinancas((inv?.categoria as string) ?? null), conta: conta?.financasNome ?? conta?.nome ?? null,
-    formaPagamento: null, parcela: null, totalParcelas: null, observacoes: m!.observacoes, origem, origemArquivo: null, diaConhecido: true, foraDoFluxo: false, ledger: null, recorrenciaId: null,
-  })
+    formaPagamento: null, parcela: null, totalParcelas: null, observacoes: m!.observacoes, origem, origemArquivo: null, diaConhecido: true, foraDoFluxo: false, ledger: null, recorrenciaId: null, investimentoId: m!.investimentoId,
+  }))
   salvar('movimentacoes', { ...m!, financasId: l.id })
   return { ok: true as const, financasId: l.id }
 }
@@ -371,12 +414,24 @@ export function conciliacao(): Conciliacao {
   const movPorLanc = new Map(movs.filter((m) => m.financasId).map((m) => [m.financasId!, m.id]))
   const externas = movs.filter((m) => m.origemRecurso === 'externo' && [...ENTRADAS, ...SAIDAS].includes(m.tipo) && m.ano && m.mes)
   const inicio = todos.filter((l) => !l.foraDoFluxo).reduce<string | null>((min, l) => { const k = chaveMes(l.ano, l.mes); return !min || k < min ? k : min }, null)
-  if (!inicio) return { inicio: null, meses: [], semLancamento: [], semLancamentoAntes: 0 }
+  const inicioIntegracao = getMeta(META_INICIO)
+  if (!inicio) return { inicio: null, meses: [], semLancamento: [], semLancamentoAntes: 0, inicioIntegracao, semInvestimento: [] }
 
   const chaves = new Set<string>()
   for (const l of fin) chaves.add(chaveMes(l.ano, l.mes))
   for (const f of fluxos) if (chaveMes(f.ano, f.mes) >= inicio && f.aportesLiquidos != null) chaves.add(chaveMes(f.ano, f.mes))
   for (const m of externas) if (chaveMes(m.ano!, m.mes!) >= inicio) chaves.add(chaveMes(m.ano!, m.mes!))
+
+  // períodos em que o Finanças não registrava investimentos: nada a comparar ali
+  const comItens = [...new Set(fin.map((l) => l.ano * 12 + l.mes))].sort((a, b) => a - b)
+  const [ia, im] = inicio.split('-').map(Number)
+  const bordas = [ia * 12 + im - 1, ...comItens]
+  const semControle = (ano: number, mes: number): boolean => {
+    const k = ano * 12 + mes
+    const antes = bordas.filter((x) => x < k).at(-1), depois = comItens.find((x) => x > k)
+    return antes != null && depois != null && !comItens.includes(k) && depois - antes - 1 >= MESES_SEM_CONTROLE
+  }
+  const aceites = new Map(listar<Aceite>('aceites').map((a) => [a.chave, a]))
 
   const itemMov = (m: Movimentacao) => ({ id: m.id, data: m.data, tipo: m.tipo, valor: m.valor ?? 0, entrada: ENTRADAS.includes(m.tipo), investimento: m.investimentoId ? nomeInv.get(m.investimentoId) ?? null : null, financasId: m.financasId })
   const meses = [...chaves].sort().reverse().map((k) => {
@@ -387,13 +442,17 @@ export function conciliacao(): Conciliacao {
     const resgates = r2c(itens.filter((i) => i.tipo === 'resgate').reduce((s, i) => s + i.valor, 0))
     const liquido = r2c(investimentos - resgates)
     const fluxo = fluxos.find((f) => f.ano === ano && f.mes === mes) ?? null
-    const aporte = fluxo?.aportesLiquidos ?? null
     const movimentacoes = externas.filter((m) => m.ano === ano && m.mes === mes).sort((a, b) => (a.data ?? '').localeCompare(b.data ?? '')).map(itemMov)
     const liquidoMovs = r2c(movimentacoes.reduce((s, m) => s + (m.entrada ? m.valor : -m.valor), 0))
+    const aporte = fluxo?.aportesLiquidos ?? (movimentacoes.length ? liquidoMovs : null)
     const importadoDoFinancas = !!fluxo?.origem?.startsWith('financas')
     const desatualizado = importadoDoFinancas && (fluxo!.financasIds.length !== itens.length || fluxo!.financasIds.some((id) => !itens.some((i) => i.id === id)))
-    const situacao = aporte == null ? (itens.length ? 'nao_importado' : 'so_patrimonio')
+    const bruta = aporte == null ? (itens.length ? 'nao_importado' : 'so_patrimonio')
       : Math.abs(aporte - liquido) < 0.005 ? (desatualizado ? 'desatualizado' : 'confere') : itens.length ? 'diferente' : 'so_patrimonio'
+    const ac = aceites.get(`conc:${k}`)
+    const situacao = bruta === 'confere' ? bruta
+      : ac && ac.valorA === liquido && ac.valorB === aporte ? 'aceito'
+      : bruta === 'so_patrimonio' && semControle(ano, mes) ? 'sem_controle' : bruta
     return { ano, mes, itens, investimentos, resgates, liquido, aporte, origemAporte: fluxo?.origem ?? null, movimentacoes, liquidoMovs, diferenca: aporte == null ? null : r2c(aporte - liquido), situacao: situacao as Conciliacao['meses'][number]['situacao'] }
   })
   const semLanc = externas.filter((m) => !m.financasId)
@@ -403,7 +462,7 @@ export function conciliacao(): Conciliacao {
     const candidato = fin.find((l) => l.ano === m.ano && l.mes === m.mes && !movPorLanc.has(l.id) && (l.tipo === 'investimento') === it.entrada && Math.abs(l.valor - it.valor) < 0.005)
     return { ...it, candidato: candidato ? { id: candidato.id, data: candidato.data, descricao: candidato.descricao } : null }
   })
-  return { inicio, meses, semLancamento, semLancamentoAntes: semLanc.length - semLancamento.length }
+  return { inicio, meses, semLancamento, semLancamentoAntes: semLanc.length - semLancamento.length, inicioIntegracao, semInvestimento: aportesSemInvestimento() }
 }
 
 /** Cria aqui a movimentação (aplicação ou resgate) de um lançamento de investimento/resgate do Finanças. */
@@ -434,4 +493,165 @@ export function vincularFinancas({ movimentacaoId, lancamentoId }: { movimentaca
 
 function categoriaFinancas(cat: string | null): string {
   return ({ Reserva: 'Reserva', RendaFixa: 'Renda Fixa', TesouroDireto: 'Tesouro Direto', Acoes: 'Ações', FII: "FII's", Fundos: 'Fundos', Cripto: 'Outros', Previdencia: 'Previdência', Outros: 'Outros' } as Record<string, string>)[cat ?? ''] ?? 'Outros'
+}
+
+// ---------------------------------------------------------------- integração: o Finanças alimenta o Patrimônio
+const META_INICIO = 'integracao_inicio'
+
+/** Primeiro mês integrado: o seguinte ao último fechamento. Meses já fechados não são tocados. */
+function inicioIntegracao(): string {
+  const gravado = getMeta(META_INICIO)
+  if (gravado) return gravado
+  const ult = listar<Fechamento>('fechamentos').filter((f) => f.status === 'confirmado').map((f) => [f.ano, f.mes] as [number, number])
+    .concat(listar<Posicao>('posicoes').filter((p) => p.saldo != null).map((p) => [p.ano, p.mes] as [number, number]))
+    .sort((a, b) => a[0] * 12 + a[1] - (b[0] * 12 + b[1])).at(-1)
+  const hoje = new Date()
+  const inicio = ult ? chaveMes(...mesSeguinte(ult[0], ult[1])) : chaveMes(hoje.getFullYear(), hoje.getMonth() + 1)
+  setMeta(META_INICIO, inicio)
+  return inicio
+}
+
+const aportesDoFinancas = () => (financas.lancamentos() as Lancamento[]).filter((l) => !l.foraDoFluxo && (l.tipo === 'investimento' || l.tipo === 'resgate'))
+
+/**
+ * A qual investimento o lançamento pertence: o escolhido à mão; senão o único ativo da subcategoria; senão,
+ * sem subcategoria, o único ativo que existe. Em caso de dúvida devolve null e a tela Conferir pergunta.
+ */
+function investimentoDo(l: Lancamento, invs: Investimento[]): string | null {
+  if (l.investimentoId) return invs.some((i) => i.id === l.investimentoId) ? l.investimentoId : null
+  const ativos = invs.filter((i) => i.situacao === 'ativo')
+  const daSub = l.subcategoria ? ativos.filter((i) => categoriaFinancas(i.categoria) === l.subcategoria || i.nome === l.subcategoria) : ativos
+  return daSub.length === 1 ? daSub[0].id : null
+}
+
+function aportesSemInvestimento(): Conciliacao['semInvestimento'] {
+  const inicio = getMeta(META_INICIO)
+  if (!inicio) return []
+  const ligados = new Set(listar<Movimentacao>('movimentacoes').map((m) => m.financasId).filter(Boolean))
+  return aportesDoFinancas().filter((l) => l.data.slice(0, 7) >= inicio && !ligados.has(l.id) && !l.origem?.startsWith('patrimonio:'))
+    .map((l) => ({ id: l.id, data: l.data, tipo: l.tipo as 'investimento' | 'resgate', valor: l.valor, descricao: l.descricao, subcategoria: l.subcategoria }))
+}
+
+/**
+ * Deixa as movimentações iguais aos aportes e resgates do Finanças: cria as que faltam (a partir do primeiro mês
+ * integrado), acompanha edições e retira as excluídas. Pode rodar quantas vezes for: sem mudança, não grava nada.
+ * `apagar: false` (depois de restaurar ou limpar o Finanças) só desfaz o vínculo, sem perder movimentações.
+ */
+export function sincronizar({ apagar = true }: { apagar?: boolean } = {}) {
+  const inicio = inicioIntegracao()
+  const lancs = aportesDoFinancas()
+  const porId = new Map(lancs.map((l) => [l.id, l]))
+  const r = { criadas: 0, atualizadas: 0, removidas: 0 }
+  transacao(() => {
+    const invs = listar<Investimento>('investimentos')
+    const contas = listar<Conta>('contas')
+    const ligados = new Set<string>()
+    for (const m of listar<Movimentacao>('movimentacoes')) {
+      if (!m.financasId) continue
+      const l = porId.get(m.financasId)
+      const veioDeLa = m.origem === `financas:${m.financasId}`
+      const periodo = [periodoDe(m as unknown as Obj)].filter((x): x is string => !!x)
+      if (!l) {
+        if (veioDeLa && apagar) {
+          excluir('movimentacoes', m.id); r.removidas++
+          registrarAlteracao({ entidade: 'movimentacoes', entidadeId: m.id, descricao: 'Lançamento excluído no Finanças', antes: m, depois: null, motivo: null, periodosAfetados: periodo })
+        } else salvar('movimentacoes', { ...m, financasId: null, origem: veioDeLa ? 'manual' : m.origem })
+        continue
+      }
+      ligados.add(l.id)
+      const entrada = l.tipo === 'investimento'
+      const tipo = (entrada ? ENTRADAS : SAIDAS).includes(m.tipo) ? m.tipo : entrada ? 'aplicacao' : 'resgate'
+      const investimentoId = l.investimentoId && invs.some((i) => i.id === l.investimentoId) ? l.investimentoId : m.investimentoId
+      if (m.tipo === tipo && m.valor === l.valor && m.data === l.data && m.investimentoId === investimentoId) continue
+      const nova = salvar<Movimentacao>('movimentacoes', normalizar('movimentacoes', { ...m, tipo, valor: l.valor, data: l.data, investimentoId }))
+      r.atualizadas++
+      registrarAlteracao({ entidade: 'movimentacoes', entidadeId: m.id, descricao: 'Lançamento alterado no Finanças', antes: m, depois: nova, motivo: null, periodosAfetados: [...new Set([...periodo, l.data.slice(0, 7)])] })
+    }
+    for (const l of lancs) {
+      if (ligados.has(l.id) || l.data.slice(0, 7) < inicio || l.origem?.startsWith('patrimonio:')) continue
+      const investimentoId = investimentoDo(l, invs)
+      if (!investimentoId) continue
+      const conta = l.conta ? contas.find((c) => c.financasNome === l.conta || c.nome === l.conta) : null
+      salvar('movimentacoes', normalizar('movimentacoes', {
+        id: `mov-fin-${l.id}`, investimentoId, tipo: l.tipo === 'investimento' ? 'aplicacao' : 'resgate', data: l.data, valor: l.valor, quantidade: null, preco: null, taxas: null, irrf: null,
+        origemRecurso: 'externo', contaId: conta?.id ?? null, foraDaPosicao: false, observacoes: l.descricao, origem: `financas:${l.id}`, origemArquivo: null, situacao: 'confirmada', financasId: l.id,
+      }))
+      r.criadas++
+    }
+  })
+  return r
+}
+
+// ---------------------------------------------------------------- Conferir: resoluções de um clique
+/** Guarda que o usuário conferiu: a diferença do mês (`conc:AAAA-MM`) ou um valor antigo (`valor:<id>`). */
+export function aceitar({ itens }: { itens: { chave: string; valorA: number | null; valorB: number | null }[] }) {
+  transacao(() => { for (const i of itens) { const id = `ace-${i.chave}`; excluir('aceites', id); salvar('aceites', { ...i, id }) } })
+  return { ok: true as const }
+}
+export function desfazerAceite({ chave }: { chave: string }) { excluir('aceites', `ace-${chave}`); return { ok: true as const } }
+
+/** Resgate gravado como aplicação, ou o contrário: troca o sentido e deixa registrado. */
+export function trocarSentido({ movimentacaoId }: { movimentacaoId: string }) {
+  const m = obter<Movimentacao>('movimentacoes', movimentacaoId)
+  if (!m) erro('Movimentação não encontrada.')
+  recusarSeVemDoFinancas(m)
+  const oposto = ({ aplicacao: 'resgate', resgate: 'aplicacao', compra: 'venda', venda: 'compra' } as Record<string, string>)[m!.tipo]
+  if (!oposto) erro('Só aplicações, resgates, compras e vendas têm sentido oposto.')
+  return atualizar({ t: 'movimentacoes', id: movimentacaoId, item: { tipo: oposto, motivo: 'sentido corrigido em Conferir' } })
+}
+
+const mesDaConciliacao = (ano: number, mes: number) => conciliacao().meses.find((m) => m.ano === ano && m.mes === mes) ?? erro('Nada a conferir neste mês.')
+
+/** O Patrimônio está certo: leva para o Finanças o que falta lá (as movimentações ou, sem elas, a diferença). */
+export function valerPatrimonio({ ano, mes }: { ano: number; mes: number }) {
+  const m = mesDaConciliacao(ano, mes)
+  if (m.aporte == null || !m.diferenca) erro('Não há diferença a lançar.')
+  const soltas = m.movimentacoes.filter((x) => !x.financasId)
+  // nada lançado lá: cada movimentação vira um lançamento ligado a ela
+  if (!m.itens.length && soltas.length && Math.abs(m.liquidoMovs - m.aporte!) < 0.005) {
+    for (const x of soltas) financasLancamento({ movimentacaoId: x.id })
+    return { lancamentos: soltas.length }
+  }
+  if (chaveMes(ano, mes) >= inicioIntegracao()) erro('Neste mês os lançamentos do Finanças já alimentam o Patrimônio. Corrija o lançamento no Finanças.')
+  const entrada = m.diferenca! > 0
+  const invs = listar<Investimento>('investimentos').filter((i) => i.situacao === 'ativo')
+  financas.semAviso(() => financas.criarLancamento({
+    data: ultimoDiaDoMes(ano, mes), descricao: `${entrada ? 'Aporte' : 'Resgate'} — diferença conferida`, tipo: entrada ? 'investimento' : 'resgate', valor: Math.abs(m.diferenca!),
+    grupo: 'Investimentos', categoria: 'Investimentos', subcategoria: invs.length === 1 ? categoriaFinancas(invs[0].categoria) : null, conta: null, formaPagamento: null, parcela: null, totalParcelas: null,
+    observacoes: 'Criado em Patrimônio → Conferir.', origem: `conferencia:${chaveMes(ano, mes)}`, origemArquivo: null, diaConhecido: true, foraDoFluxo: false, ledger: null, recorrenciaId: null,
+  }))
+  return { lancamentos: 1 }
+}
+
+/** O Finanças está certo: o mês no Patrimônio passa a usar os lançamentos de lá. */
+export function valerFinancas({ ano, mes }: { ano: number; mes: number }) {
+  const m = mesDaConciliacao(ano, mes)
+  const invs = listar<Investimento>('investimentos')
+  const lancs = new Map(aportesDoFinancas().map((l) => [l.id, l]))
+  const novos = m.itens.filter((i) => !i.movimentacaoId).map((i) => lancs.get(i.id)!)
+  const trocar = m.movimentacoes.length > 0
+  if (trocar && novos.some((l) => !investimentoDo(l, invs))) erro('Escolha antes o investimento de cada lançamento deste mês no Finanças.')
+  return transacao(() => {
+    if (trocar) {
+      for (const x of m.movimentacoes.filter((x) => !x.financasId)) {
+        const antes = obter<Obj>('movimentacoes', x.id)!
+        excluir('movimentacoes', x.id)
+        registrarAlteracao({ entidade: 'movimentacoes', entidadeId: x.id, descricao: 'Substituída pelos lançamentos do Finanças', antes, depois: null, motivo: 'conferido em Conferir', periodosAfetados: [chaveMes(ano, mes)] })
+      }
+      for (const l of novos) criarMovimentacaoDoFinancas({ lancamentoId: l.id, investimentoId: investimentoDo(l, invs)! })
+    }
+    const antes = obter<Obj>('fluxosConsolidados', `fc-${ano}-${String(mes).padStart(2, '0')}`)
+    if (antes?.aportesLiquidos != null || !trocar) {
+      salvarFluxo(ano, mes, { aportesLiquidos: m.liquido, origem: `financas:${m.itens.length} lançamento(s)`, financasIds: m.itens.map((i) => i.id), observacoes: 'Aporte líquido conferido com o Finanças.' })
+      registrarAlteracao({ entidade: 'fluxosConsolidados', entidadeId: `fc-${ano}-${String(mes).padStart(2, '0')}`, descricao: 'Aporte do mês igualado ao Finanças', antes, depois: { aportesLiquidos: m.liquido }, motivo: 'conferido em Conferir', periodosAfetados: [chaveMes(ano, mes)] })
+    }
+    return { ok: true as const }
+  })
+}
+
+/** Arquiva todas as anotações deixadas pela importação da planilha. */
+export function arquivarPendencias() {
+  const abertas = listar<Obj>('pendencias').filter((p) => !p.resolvido)
+  transacao(() => { for (const p of abertas) salvar('pendencias', { ...p, resolvido: true }) })
+  return { arquivadas: abertas.length }
 }

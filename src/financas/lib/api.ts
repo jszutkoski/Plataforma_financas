@@ -10,6 +10,7 @@ export const api = {
   atualizarLancamento: (id: string, l: LancamentoInput) => chamar<Lancamento>('fin:atualizarLanc', { id, input: l }),
   excluirLancamento: (id: string) => chamar<{ ok: true }>('fin:excluirLancamento', { id }),
   duplicarLancamento: (id: string, data?: string) => chamar<Lancamento>('fin:duplicarLancamento', { id, data }),
+  definirInvestimento: (id: string, investimentoId: string | null) => chamar<{ ok: true }>('fin:definirInvestimento', { id, investimentoId }),
   parcelamento: (p: { base: LancamentoInput; valorTotal: number; totalParcelas: number; dataInicio: string; parcelamentoId?: string | null }) =>
     chamar<{ parcelamentoId: string; criados: number }>('fin:parcelamento', p),
   recategorizar: (p: { ids: string[]; categoria: string; subcategoria?: string | null; grupo?: string | null }) => chamar<{ atualizados: number }>('fin:recategorizar', p),

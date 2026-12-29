@@ -25,6 +25,12 @@ export function serieCategoria(L: Lancamento[], categoria: string, subcategoria:
   return meses.map((m, i) => ({ ...m, valor: valores[i], media3: i >= 2 ? r2((valores[i] + valores[i - 1] + valores[i - 2]) / 3) : null }))
 }
 
+/** Média dos meses em que houve gasto. Mês sem registro não é gasto zero e não puxa a média para baixo. */
+export function mediaComGasto(pontos: PontoTendencia[]): { media: number; meses: number } {
+  const com = pontos.filter((p) => p.valor !== 0)
+  return { media: com.length ? r2(com.reduce((s, p) => s + p.valor, 0) / com.length) : 0, meses: com.length }
+}
+
 /** Total por ano de uma categoria/subcategoria (todos os anos com dados). */
 export function totaisPorAno(L: Lancamento[], categoria: string, subcategoria: string | null): { ano: number; total: number; meses: number }[] {
   const porAno = new Map<number, { total: number; meses: Set<number> }>()

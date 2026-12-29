@@ -6,6 +6,8 @@ import { Toast as ToastFin } from '@fin/components/ui'
 import { Toast as ToastPat } from '@pat/components/ui'
 import { BuscaGlobal } from './BuscaGlobal'
 import { Atualizacao } from './Atualizacao'
+import { Protecao } from './Protecao'
+import { definirOculto } from '@fin/lib/format'
 
 const NAV_FIN = [
   { to: '/financas', rotulo: 'Painel', icone: '◫' },
@@ -51,6 +53,7 @@ export function Shell() {
   const nav = emPatrimonio ? NAV_PAT : NAV_FIN
   const secao = emPatrimonio ? pat : fin
   const erro = fin.erro ?? pat.erro
+  definirOculto(pat.oculto) // antes de desenhar as telas do Finanças
 
   const [busca, setBusca] = useState(false)
   useEffect(() => {
@@ -90,7 +93,7 @@ export function Shell() {
       </aside>
       <main className="flex-1 min-w-0 p-3 sm:p-6 pb-20 sm:pb-6 max-w-[1500px]">
         {erro && <div className="card p-3 mb-3 text-sm text-bad">Não foi possível ler os dados locais: {erro}</div>}
-        {secao.carregando ? <div className="text-sm text-muted p-6">Carregando dados…</div> : <Outlet />}
+        {secao.carregando ? <div className="text-sm text-muted p-6">Carregando dados…</div> : <Protecao chave={local.pathname}><Outlet key={String(pat.oculto)} /></Protecao>}
       </main>
       <nav className="sm:hidden fixed bottom-0 inset-x-0 border-t flex justify-around py-1 z-40" style={{ borderColor: 'var(--border)', background: 'var(--surface)' }} aria-label="Navegação">
         {nav.slice(0, 6).map((n) => (

@@ -12,7 +12,7 @@ export const fmtCompact = (v: number): string => {
   const a = Math.abs(v)
   const s = v < 0 ? '-' : ''
   if (a >= 1_000_000) return `${s}R$ ${(a / 1_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mi`
-  if (a >= 1_000) return `${s}R$ ${(a / 1_000).toLocaleString('pt-BR', { maximumFractionDigits: a >= 10_000 ? 0 : 1 })} mil`
+  if (a >= 1_000) return `${s}R$ ${(a / 1_000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil`
   return `${s}R$ ${a.toLocaleString('pt-BR', { maximumFractionDigits: 0 })}`
 }
 export const fmtPct = (v: number, digits = 0): string => `${(v * 100).toLocaleString('pt-BR', { maximumFractionDigits: digits, minimumFractionDigits: digits })}%`

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useStore } from '@fin/lib/store'
 import { ultimoMesComDados } from '@fin/lib/analytics'
-import { serieCategoria, totaisPorAno } from '@fin/lib/tendencia'
+import { mediaComGasto, serieCategoria, totaisPorAno } from '@fin/lib/tendencia'
 import { fmtBRL, fmtPctDelta, nomeMesCurto } from '@fin/lib/format'
 import { Card, Campo, Kpi, Vazio } from '@fin/components/ui'
 import { TendenciaChart } from '@fin/components/charts/Charts'
@@ -31,9 +31,11 @@ export function Tendencia() {
   const pontos = useMemo(() => (cat ? serieCategoria(lancamentos, cat, sub, ate, n) : []), [lancamentos, cat, sub, ate, n])
   const anos = useMemo(() => (cat ? totaisPorAno(lancamentos, cat, sub) : []), [lancamentos, cat, sub])
   const total = pontos.reduce((s, p) => s + p.valor, 0)
-  const media = pontos.length ? total / pontos.length : 0
-  const ult3 = pontos.slice(-3)
-  const media3 = ult3.length ? ult3.reduce((s, p) => s + p.valor, 0) / ult3.length : 0
+  const { media, meses: comGasto } = mediaComGasto(pontos)
+  // o mês corrente ainda está em andamento: compará-lo com meses inteiros mostraria uma queda falsa
+  const hoje = new Date()
+  const fechados = pontos.filter((p) => p.ano * 12 + p.mes < hoje.getFullYear() * 12 + hoje.getMonth() + 1)
+  const media3 = mediaComGasto(fechados.slice(-3)).media
   const maior = pontos.reduce<(typeof pontos)[number] | null>((m, p) => (!m || p.valor > m.valor ? p : m), null)
   const abrirMes = (ano: number, mes: number) => nav(`/financas/lancamentos?${new URLSearchParams({ cat, ...(sub ? { sub } : {}), ano: String(ano), mes: String(mes) })}`)
 
@@ -49,8 +51,8 @@ export function Tendencia() {
       </div>
       {!cat || total === 0 ? <Card><Vazio>Sem gastos {sub ? `em ${cat} › ${sub}` : cat ? `em ${cat}` : ''} nos últimos {n} meses.</Vazio></Card> : (<>
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <Kpi rotulo={`Média mensal (${n} meses)`} valor={media} cor={CORES.gastos} />
-          <Kpi rotulo="Média dos últimos 3 meses" valor={media3} cor={CORES.saldo} delta={media ? (media3 - media) / media : null} deltaRotulo="vs. média do período" invertido />
+          <Kpi rotulo={comGasto === n ? `Média mensal (${n} meses)` : `Média dos ${comGasto} meses com gasto`} valor={media} cor={CORES.gastos} sub={comGasto === n ? undefined : `${fmtBRL(total / n)} se contar os ${n} meses`} />
+          <Kpi rotulo="Média dos últimos 3 meses fechados" valor={media3} cor={CORES.saldo} delta={media ? (media3 - media) / media : null} deltaRotulo="vs. média do período" invertido />
           <Kpi rotulo={`Total em ${n} meses`} valor={total} cor={CORES.gastos} />
           <Kpi rotulo="Maior mês" valor={maior?.valor ?? 0} cor={CORES.gastos} sub={maior ? `${nomeMesCurto(maior.mes)}/${maior.ano}` : undefined} />
         </div>

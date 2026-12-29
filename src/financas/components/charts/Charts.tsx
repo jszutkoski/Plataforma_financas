@@ -1,6 +1,6 @@
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type { ItemCategoria, PontoDiario, ResumoMes } from '@fin/lib/analytics'
-import type { PontoTendencia } from '@fin/lib/tendencia'
+import { mediaComGasto, type PontoTendencia } from '@fin/lib/tendencia'
 import { fmtBRL, fmtCompact, fmtDataCurta, fmtPct, nomeMesCurto } from '@fin/lib/format'
 import { CORES, Legenda, Tip, eixo, grade, tickBRL } from './common'
 
@@ -199,7 +199,7 @@ export function AnosChart({ dados }: { dados: { ano: number; Renda: number; Gast
 
 /** Tendência de uma categoria: valor mensal, média móvel de 3 meses e média do período. */
 export function TendenciaChart({ pontos, onClickMes }: { pontos: PontoTendencia[]; onClickMes?: (ano: number, mes: number) => void }) {
-  const media = pontos.length ? pontos.reduce((s, p) => s + p.valor, 0) / pontos.length : 0
+  const { media } = mediaComGasto(pontos)
   const dados = pontos.map((p) => ({ mes: `${nomeMesCurto(p.mes)}/${String(p.ano).slice(2)}`, ano: p.ano, n: p.mes, 'No mês': p.valor, 'Média móvel (3 meses)': p.media3 }))
   return (
     <div>
@@ -216,7 +216,7 @@ export function TendenciaChart({ pontos, onClickMes }: { pontos: PontoTendencia[
           </ComposedChart>
         </ResponsiveContainer>
       </div>
-      <Legenda itens={[{ nome: 'Gasto no mês', cor: CORES.gastos }, { nome: 'Média móvel de 3 meses', cor: CORES.saldo }, { nome: `Média do período (${fmtBRL(media)})`, cor: 'var(--muted)' }]} />
+      <Legenda itens={[{ nome: 'Gasto no mês', cor: CORES.gastos }, { nome: 'Média móvel de 3 meses', cor: CORES.saldo }, { nome: `Média dos meses com gasto (${fmtBRL(media)})`, cor: 'var(--muted)' }]} />
     </div>
   )
 }

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Alteracao, Pendencia, Info } from '@pat-shared/types'
 import { indexar, mesesDisponiveis, ultimoFechamento, type Base, type Indices } from '@pat-shared/calc'
+import { useStore as useFin } from '@fin/lib/store'
 import { api } from './api'
 
 export interface Store {
@@ -48,7 +49,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setCarregando(false)
     }
   }, [])
-  useEffect(() => { void recarregar() }, [recarregar])
+  // um aporte ou resgate no Finanças cria, altera ou retira movimentações aqui
+  const { lancamentos } = useFin()
+  useEffect(() => { void recarregar() }, [recarregar, lancamentos])
 
   const aviso = useCallback((msg: string, tipo: 'ok' | 'erro' = 'ok') => {
     setToast({ msg, tipo })

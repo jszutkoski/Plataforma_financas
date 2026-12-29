@@ -33,6 +33,7 @@ export const TABELAS: Record<string, Tabela> = {
   saldosDivida: { nome: 'saldos_divida', colunas: ['dividaId', 'data', 'ano', 'mes', 'saldoDevedor', 'origem', 'observacoes'] },
   fechamentos: { nome: 'fechamentos', colunas: ['ano', 'mes', 'status', 'movimentacoesConfirmadas', 'observacoes', 'confirmadoEm'], bool: ['movimentacoesConfirmadas'], unico: ['ano', 'mes'] },
   alteracoes: { nome: 'alteracoes', colunas: ['data', 'entidade', 'entidadeId', 'descricao', 'antes', 'depois', 'motivo', 'periodosAfetados'], json: ['antes', 'depois', 'periodosAfetados'] },
+  aceites: { nome: 'aceites', colunas: ['chave', 'valorA', 'valorB'], unico: ['chave'] },
   pendencias: { nome: 'pendencias', colunas: ['tipo', 'descricao', 'motivo', 'dados', 'origem', 'origemArquivo', 'resolvido'], json: ['dados'], bool: ['resolvido'] },
 }
 export type NomeTabela = keyof typeof TABELAS

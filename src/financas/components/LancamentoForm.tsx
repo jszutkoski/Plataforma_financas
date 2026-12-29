@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Lancamento, LancamentoInput, Grupo } from '@fin-shared/types'
 import { TIPOS, TIPO_LABEL, GRUPOS_DESPESA, MESES } from '@fin-shared/types'
 import { useStore } from '@fin/lib/store'
+import { useStore as usePat } from '@pat/lib/store'
 import { api } from '@fin/lib/api'
 import { hojeISO, parseValorBR, fmtBRL } from '@fin/lib/format'
 import { sugerirCategoria, descricoesFrequentes } from '@fin/lib/suggest'
@@ -19,6 +20,7 @@ const vazio = (base?: Partial<LancamentoInput> | null): LancamentoInput => ({
 
 export function LancamentoForm({ aberto, onFechar, editar, base, onSalvo }: Props) {
   const { lancamentos, categorias, contas, recarregar, aviso } = useStore()
+  const { base: patrimonio } = usePat()
   const [f, setF] = useState<LancamentoInput>(vazio(base))
   const [valorTxt, setValorTxt] = useState('')
   const [compManual, setCompManual] = useState(false)
@@ -120,6 +122,9 @@ export function LancamentoForm({ aberto, onFechar, editar, base, onSalvo }: Prop
 
   const parcelado = gerarParcelas && (f.totalParcelas ?? 0) > 1
   const despesa = f.tipo === 'despesa'
+  // aporte e resgate chegam sozinhos ao Patrimônio; com um ativo só, não há o que escolher
+  const investe = f.tipo === 'investimento' || f.tipo === 'resgate'
+  const ativos = patrimonio.investimentos.filter((i) => i.situacao === 'ativo' || i.id === f.investimentoId)
 
   return (
     <Modal aberto={aberto} titulo={editar ? 'Editar lançamento' : 'Novo lançamento'} onFechar={onFechar} largura="max-w-4xl">
@@ -173,6 +178,15 @@ export function LancamentoForm({ aberto, onFechar, editar, base, onSalvo }: Prop
                 )}
               </div>
             </Secao>
+
+            {investe && ativos.length > 0 && (
+              <Campo rotulo="Investimento no Patrimônio">
+                <select className="input" value={f.investimentoId ?? ''} onChange={(e) => set('investimentoId', e.target.value || null)}>
+                  <option value="">{ativos.length === 1 ? `Automático (${ativos[0].nome})` : 'Automático, pela subcategoria'}</option>
+                  {ativos.map((i) => <option key={i.id} value={i.id}>{i.nome}</option>)}
+                </select>
+              </Campo>
+            )}
 
             <Secao titulo="Pagamento">
               <div className="grid grid-cols-2 sm:grid-cols-[1fr_1fr_5.5rem_5.5rem] gap-3">

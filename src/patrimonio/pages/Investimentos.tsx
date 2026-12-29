@@ -8,7 +8,7 @@ import { AtivoDetalhe } from '@pat/components/AtivoDetalhe'
 import { baixarCSV } from '@pat/lib/csv'
 import { fmtData, fmtMesAno, fmtQtd } from '@pat/lib/format'
 import { CATEGORIA_LABEL, CATEGORIAS, type Investimento } from '@pat-shared/types'
-import { quantidadeAte, resultadoRealizado } from '@pat-shared/calc'
+import { quantidadeAte, rendimentoApurado, resultadoRealizado } from '@pat-shared/calc'
 
 export function Investimentos() {
   const { base, ix, ultimo, recarregar, aviso } = useStore()
@@ -30,7 +30,9 @@ export function Investimentos() {
     const pos = base.posicoes.filter((p) => p.investimentoId === inv.id).sort((a, b) => (b.ano - a.ano) || (b.mes - a.mes))[0] ?? null
     const q = ultimo ? quantidadeAte(ix, inv.id, ultimo[0], ultimo[1]) : null
     const nMov = (ix.movPorInv.get(inv.id) ?? []).length
-    return { inv, pos, q, nMov, real: resultadoRealizado(ix, inv.id) }
+    // ativo aberto: rendimento mês a mês; encerrado: o que entrou menos o que saiu
+    const rendeu = inv.situacao === 'encerrado' ? (nMov ? resultadoRealizado(ix, inv.id).valor : null) : rendimentoApurado(ix, inv.id)?.valor ?? null
+    return { inv, pos, q, nMov, rendeu }
   }).filter(({ inv }) => (filtroSit === 'todos' || inv.situacao === filtroSit) && (!filtroCat || inv.categoria === filtroCat) && (!busca || `${inv.nome} ${inv.codigo ?? ''} ${inv.instituicao ?? ''}`.toLowerCase().includes(busca.toLowerCase())))
     .sort((a, b) => a.inv.categoria.localeCompare(b.inv.categoria) || a.inv.nome.localeCompare(b.inv.nome)), [base, ix, ultimo, filtroSit, filtroCat, busca])
 
@@ -54,9 +56,9 @@ export function Investimentos() {
         {linhas.length === 0 ? <Vazio>Nenhum investimento com esse filtro.</Vazio> : (
           <div className="overflow-x-auto">
             <table className="data whitespace-nowrap">
-              <thead><tr><th>Nome</th><th>Categoria</th><th>Instituição</th><th>Início</th><th className="text-right">Última posição</th><th className="text-right">Qtd. reconstruída</th><th className="text-right">Realizado</th><th className="text-right">Mov.</th><th>Situação</th><th></th></tr></thead>
+              <thead><tr><th>Nome</th><th>Categoria</th><th>Instituição</th><th>Início</th><th className="text-right">Última posição</th><th className="text-right">Qtd. reconstruída</th><th className="text-right">Rendeu</th><th className="text-right">Mov.</th><th>Situação</th><th></th></tr></thead>
               <tbody>
-                {linhas.map(({ inv, pos, q, nMov, real }) => (
+                {linhas.map(({ inv, pos, q, nMov, rendeu }) => (
                   <tr key={inv.id}>
                     <td><button className="underline decoration-dotted text-left" onClick={() => setDetalhe(inv)}>{inv.nome}</button>{inv.codigo && inv.codigo !== inv.nome && <span className="text-xs text-muted"> {inv.codigo}</span>}</td>
                     <td className="text-xs">{CATEGORIA_LABEL[inv.categoria]}{inv.subtipo ? <span className="text-muted"> · {inv.subtipo}</span> : ''}</td>
@@ -64,7 +66,7 @@ export function Investimentos() {
                     <td className="text-xs">{inv.dataInicio ? fmtData(inv.dataInicio) : '—'}</td>
                     <td className="text-right">{pos ? <><Valor v={pos.saldo} vazio="—" /> <span className="text-xs text-muted">{fmtMesAno(pos.ano, pos.mes)}</span></> : <span className="text-xs text-muted">sem valor</span>}</td>
                     <td className="text-right tnum text-xs">{q != null ? fmtQtd(q) : ''}</td>
-                    <td className="text-right"><Valor v={nMov ? real.valor : null} sinal vazio="" /></td>
+                    <td className="text-right"><Valor v={rendeu} sinal vazio="" /></td>
                     <td className="text-right text-xs">{nMov}</td>
                     <td><Tag s={inv.situacao} title={inv.observacoes ?? undefined} /></td>
                     <td className="text-right whitespace-nowrap"><button className="btn-ghost !py-0.5 !px-2 text-xs" onClick={() => setForm(inv)}>Editar</button> <button className="btn-ghost !py-0.5 !px-2 text-xs" onClick={() => setExcluir(inv)}>Excluir</button></td>
@@ -74,7 +76,7 @@ export function Investimentos() {
             </table>
           </div>
         )}
-        <p className="text-xs text-muted mt-2">"Realizado" = vendas/resgates + proventos − compras/aplicações − taxas, sem valor de mercado (completo só para ativos encerrados). A quantidade reconstruída soma compras e vendas datadas até {ultimo ? fmtMesAno(ultimo[0], ultimo[1]) : 'hoje'}.</p>
+        <p className="text-xs text-muted mt-2">"Rendeu": nos ativos abertos, soma do rendimento dos meses fechados; nos encerrados, vendas + proventos − compras − taxas. A quantidade reconstruída soma compras e vendas datadas até {ultimo ? fmtMesAno(ultimo[0], ultimo[1]) : 'hoje'}.</p>
       </Card>
       {form && <InvestimentoForm inv={form === 'novo' ? undefined : form} onFechar={() => setForm(null)} onSalvo={async () => { setForm(null); await recarregar() }} />}
       {detalhe && <AtivoDetalhe inv={detalhe} onFechar={() => setDetalhe(null)} />}

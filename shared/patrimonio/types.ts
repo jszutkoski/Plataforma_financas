@@ -313,7 +313,11 @@ export interface Backup {
   fechamentos: Fechamento[]
   alteracoes: Alteracao[]
   pendencias: Pendencia[]
+  aceites?: Aceite[]
 }
+
+/** Diferença ou valor antigo que o usuário conferiu e aceitou. Vale enquanto os valores forem os mesmos. */
+export interface Aceite { id: string; chave: string; valorA: number | null; valorB: number | null; criadoEm: string; atualizadoEm: string }
 
 export interface Info {
   banco: string
@@ -330,7 +334,11 @@ export const mesAnterior = (ano: number, mes: number): [number, number] => (mes 
 export const mesSeguinte = (ano: number, mes: number): [number, number] => (mes === 12 ? [ano + 1, 1] : [ano, mes + 1])
 
 /** Conciliação Finanças × Patrimônio (tela Conciliação). */
-export type SituacaoConciliacao = 'confere' | 'diferente' | 'nao_importado' | 'so_patrimonio' | 'desatualizado'
+export type SituacaoConciliacao = 'confere' | 'diferente' | 'nao_importado' | 'so_patrimonio' | 'desatualizado' | 'aceito' | 'sem_controle'
+/** Até este valor, a diferença entra no grupo "pequenas", que pode ser aceito de uma vez. */
+export const DIFERENCA_PEQUENA = 15
+/** Meses seguidos sem nenhum aporte ou resgate no Finanças para considerar que ele não acompanhava investimentos. */
+export const MESES_SEM_CONTROLE = 6
 export interface MovConciliacao { id: string; data: string | null; tipo: TipoMovimentacao; valor: number; entrada: boolean; investimento: string | null; financasId: string | null }
 export interface MesConciliacao {
   ano: number
@@ -339,6 +347,7 @@ export interface MesConciliacao {
   investimentos: number
   resgates: number
   liquido: number
+  /** Aporte líquido do mês no Patrimônio: o informado no total ou, sem ele, a soma das movimentações. */
   aporte: number | null
   origemAporte: string | null
   movimentacoes: MovConciliacao[]
@@ -353,4 +362,8 @@ export interface Conciliacao {
   semLancamento: (MovConciliacao & { candidato: { id: string; data: string; descricao: string } | null })[]
   /** movimentações sem lançamento anteriores ao início do Finanças (não listadas) */
   semLancamentoAntes: number
+  /** primeiro mês em que os lançamentos do Finanças viram movimentações sozinhos (AAAA-MM) */
+  inicioIntegracao: string | null
+  /** aportes e resgates do Finanças que esperam a escolha do investimento */
+  semInvestimento: { id: string; data: string; tipo: 'investimento' | 'resgate'; valor: number; descricao: string; subcategoria: string | null }[]
 }
