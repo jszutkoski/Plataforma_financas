@@ -2,8 +2,8 @@
 
 Aplicativo de computador (Linux e Windows) que reúne em uma janela duas áreas que costumam viver em planilhas separadas:
 
-- **Finanças** — fluxo de caixa mês a mês: renda, gastos, investimentos e saldo; lançamentos com categorias, contas, compras parceladas e competência separada da data; despesas recorrentes; projetos (custos de uma reforma, de um carro, de uma dívida) fora do fluxo mensal; importação de extratos e faturas em CSV/XLSX; tendência de cada categoria em 12 a 36 meses.
-- **Patrimônio** — posições mensais de cada investimento, patrimônio total (investimentos + contas + bens − dívidas), aportes, proventos, e o resultado apurado de cada mês e de cada ano; conciliação mês a mês com os aportes e resgates lançados no Finanças.
+- **Finanças** — fluxo de caixa mês a mês: quanto deve sobrar até o fim do mês, as contas de todo mês que ainda não foram lançadas e a comparação com o mesmo dia do mês anterior; lançamentos com categorias, contas, compras parceladas e competência separada da data; despesas recorrentes; projetos (custos de uma reforma, de um carro, de uma dívida) fora do fluxo mensal; importação de extratos e faturas em CSV/XLSX; tendência de cada categoria em 12 a 36 meses.
+- **Patrimônio** — posições mensais de cada investimento, patrimônio total (investimentos + contas + bens − dívidas), aportes, proventos, e o resultado apurado de cada mês e de cada ano; aportes e resgates lançados no Finanças chegam sozinhos, e a tela **Conferir** reúne o que não bate.
 
 Busca global (Ctrl+K) em lançamentos de todos os anos, categorias, investimentos e telas.
 
@@ -93,12 +93,12 @@ Não há dependências nativas para compilar: o SQLite é o módulo `node:sqlite
 ## Primeiros passos
 
 1. Abra o aplicativo. O banco é criado vazio, com um conjunto inicial de categorias (Moradia, Alimentação, Transporte, Salário, Aportes…) que você pode renomear, remover ou ampliar.
-2. Em **Finanças → Lançamentos → + Novo**, registre entradas e saídas; ou use **Importar** para ler um extrato do banco ou a fatura do cartão em CSV/XLSX, relacionando as colunas do arquivo aos campos do sistema. Informe o **formato do arquivo**: no extrato, entradas viram receita e saídas, despesa; na fatura, estornos e créditos (valores negativos) abatem o gasto.
+2. Em **Finanças → Lançamentos → Novo lançamento**, registre entradas e saídas; ou use **Importar** para ler um extrato do banco ou a fatura do cartão em CSV/XLSX, relacionando as colunas do arquivo aos campos do sistema. Informe o **formato do arquivo**: no extrato, entradas viram receita e saídas, despesa; na fatura, estornos e créditos (valores negativos) abatem o gasto.
    Estorno ou reembolso digitado à mão é uma **despesa com valor negativo**, na mesma categoria da compra: reduz o gasto do mês sem contar como renda.
-3. Em **Patrimônio → Investimentos**, cadastre seus ativos e, a cada mês, informe as posições em **Atualizar mês**.
+3. Em **Patrimônio → Carteira e bens**, cadastre seus investimentos. Aplicações e resgates são lançados no Finanças; no fim do mês, em **Patrimônio → Fechar mês**, basta informar o saldo de cada investimento.
 4. Faça um backup em **Dados → Baixar backup (JSON)** de tempos em tempos.
 
-Meses sem dados aparecem em branco: o programa não estima nem preenche valores que você não informou. No Patrimônio, um mês em que falta a posição dos investimentos fica sem patrimônio total, e um aporte informado que não bate com as movimentações registradas vira pendência em vez de resultado.
+Meses sem dados aparecem em branco: o programa não preenche valores que você não informou. A única estimativa é a previsão do mês corrente no painel do Finanças, sempre identificada como tal: renda − gasto até o último dia lançado − contas de todo mês que faltam − o gasto do dia a dia no resto do mês (mediana dos seis meses anteriores). No Patrimônio, um mês em que falta a posição dos investimentos fica sem patrimônio total, e um aporte informado que não bate com as movimentações registradas aparece em **Conferir**.
 
 Ao marcar uma dívida como quitada ou uma conta como encerrada, informe a data: até ela, o item continua no histórico.
 
@@ -138,7 +138,7 @@ recursos/   ícone do aplicativo
 
 A interface roda sem acesso a Node: o `preload.ts` expõe apenas `chamar(canal, carga)` — restrito aos prefixos `fin:` e `pat:` — além de salvar arquivo e abrir pasta. Cada operação do núcleo é uma função comum; foi assim que o servidor HTTP local deixou de existir.
 
-Como as duas seções vivem no mesmo processo, a integração entre elas é chamada de função direta: o aporte líquido do mês pode ser trazido dos lançamentos de investimento/resgate do Finanças, e uma aplicação ou resgate com dinheiro externo registrada no Patrimônio gera o lançamento de caixa correspondente. Aplicações nunca viram despesa, nem resgates viram renda.
+Como as duas seções vivem no mesmo processo, a integração entre elas (`core/integracao.ts`) é chamada de função direta: cada investimento ou resgate lançado no Finanças vira uma movimentação no Patrimônio, a partir do mês seguinte ao último fechamento existente quando a integração começou; os meses anteriores não são alterados. Uma aplicação ou resgate com dinheiro externo registrada no Patrimônio gera o lançamento de caixa correspondente. Aplicações nunca viram despesa, nem resgates viram renda.
 
 **Tecnologias**: Electron 44, React 19, Vite 8, Tailwind 4, Recharts 3, TypeScript, `node:sqlite` e SheetJS 0.20.3 (em `vendor/`: a versão corrigida só é distribuída pelo CDN da SheetJS, não pelo npm).
 
@@ -148,7 +148,7 @@ Como as duas seções vivem no mesmo processo, a integração entre elas é cham
 
 ```bash
 npm run dev        # Vite com recarga automática + Electron
-npm test           # testes: núcleo, cálculos, importação, persistência, tendência, conciliação e busca
+npm test           # testes: núcleo, cálculos, importação, persistência, tendência, integração, conferência e busca
 npm run typecheck  # interface e processo principal
 npm run build      # compila interface (dist/) e processo principal (dist-electron/)
 ```

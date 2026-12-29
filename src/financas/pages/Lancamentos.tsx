@@ -86,6 +86,8 @@ export function Lancamentos() {
   useEffect(() => { if (sub && !subsDisponiveis.includes(sub)) setSub('') }, [sub, subsDisponiveis])
   const pag = filtrados.slice(pagina * POR_PAG, (pagina + 1) * POR_PAG)
 
+  const temConta = pag.some((l) => l.conta || l.formaPagamento)
+
   // ---- edição em lote ----
   const selecionados = useMemo(() => lancamentos.filter((l) => sel.has(l.id)), [lancamentos, sel])
   const tiposSel = [...new Set(selecionados.map((l) => l.tipo))]
@@ -111,7 +113,7 @@ export function Lancamentos() {
         <h1 className="text-lg font-semibold">Lançamentos</h1>
         <div className="flex gap-2">
           <button className="btn-ghost" onClick={exportar} disabled={!filtrados.length}>Exportar CSV</button>
-          <button className="btn-primary" onClick={() => setNovo(true)}>+ Novo</button>
+          <button className="btn-primary" onClick={() => setNovo(true)}>Novo lançamento</button>
         </div>
       </div>
       <Card>
@@ -158,7 +160,7 @@ export function Lancamentos() {
         {!pag.length ? <Vazio>Nenhum lançamento com esses filtros.</Vazio> : (
           <div className="overflow-x-auto">
             <table className="data min-w-[760px]">
-              <thead><tr><th className="w-8"><input type="checkbox" checked={todosPagina} onChange={alternarPagina} aria-label="Selecionar todos da página" /></th><th>Data</th><th>Descrição</th><th>Categoria</th><th>Conta</th><th className="text-right">Valor</th><th className="w-28"></th></tr></thead>
+              <thead><tr><th className="w-8"><input type="checkbox" checked={todosPagina} onChange={alternarPagina} aria-label="Selecionar todos da página" /></th><th>Data</th><th>Descrição</th><th>Categoria</th>{temConta && <th>Conta</th>}<th className="text-right">Valor</th><th className="w-28"></th></tr></thead>
               <tbody>
                 {pag.map((l) => (
                   <tr key={l.id} className={sel.has(l.id) ? 'bg-renda/8' : ''}>
@@ -166,9 +168,9 @@ export function Lancamentos() {
                     <td className="tnum whitespace-nowrap text-ink-2">{fmtData(l.data)}{!l.diaConhecido && <span className="text-muted" title="Dia não informado na origem (lançado no dia 1)"> *</span>}{(l.ano !== Number(l.data.slice(0, 4)) || l.mes !== Number(l.data.slice(5, 7))) && <span className="text-muted text-xs" title="Competência diferente da data"> ({String(l.mes).padStart(2, '0')}/{l.ano})</span>}</td>
                     <td><div className="flex items-center gap-2"><span className="inline-block w-1.5 h-1.5 rounded-full shrink-0" style={{ background: COR_TIPO[l.tipo] }} title={TIPO_LABEL[l.tipo]} /><span className="truncate max-w-[320px]" title={l.observacoes ?? undefined}>{l.descricao}</span>{l.parcela && <span className="chip">{l.parcela}/{l.totalParcelas ?? '?'}</span>}</div></td>
                     <td className="text-ink-2 whitespace-nowrap">{l.categoria}{l.subcategoria ? <span className="text-muted"> › {l.subcategoria}</span> : ''}</td>
-                    <td className="text-muted whitespace-nowrap">{l.conta ?? ''}{l.formaPagamento ? <span className="text-xs"> · {l.formaPagamento}</span> : ''}</td>
+                    {temConta && <td className="text-muted"><span className="block truncate max-w-[110px]" title={[l.conta, l.formaPagamento].filter(Boolean).join(' · ')}>{[l.conta, l.formaPagamento].filter(Boolean).join(' · ')}</span></td>}
                     <td className={`text-right tnum whitespace-nowrap ${l.tipo === 'receita' || l.tipo === 'resgate' ? 'text-good' : ''}`}>{(l.tipo === 'despesa' || l.tipo === 'deducao' || l.tipo === 'investimento') !== (l.valor < 0) ? '−' : '+'}{fmtBRL(Math.abs(l.valor))}{l.tipo === 'despesa' && l.valor < 0 && <span className="chip ml-1">estorno</span>}</td>
-                    <td className="text-right whitespace-nowrap">
+                    <td className="text-right whitespace-nowrap acoes">
                       <button className="btn-ghost !px-2 !py-0.5 text-xs" onClick={() => setEditar(l)} aria-label="Editar">Editar</button>
                       <button className="btn-ghost !px-2 !py-0.5 text-xs ml-1" onClick={() => duplicar(l)} aria-label="Duplicar" title="Duplicar com a data de hoje">⧉</button>
                       <button className="btn-ghost !px-2 !py-0.5 text-xs ml-1 text-bad" onClick={() => setExcluir(l)} aria-label="Excluir">✕</button>

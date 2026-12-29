@@ -1,14 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { LancamentoInput } from '@fin-shared/types'
 import { Link, useNavigate } from 'react-router'
 import { useStore as usePat } from '@pat/lib/store'
-import { patrimonioEm } from '@pat-shared/calc'
 import { useStore } from '@fin/lib/store'
 import { usePeriodo } from '@fin/lib/periodo'
-import { anosDisponiveis, mesesComDados, resumoMes, mesAnterior, mediaAnteriores, gastosPorCategoria, gastosPorCategoriaAno, evolucaoDiaria, variacaoCategorias, descricaoMensal, resumoAno, despesasIncomuns } from '@fin/lib/analytics'
-import { fmtBRL, fmtPct, fmtPctDelta, competencia, nomeMes, nomeMesCurto, fmtData } from '@fin/lib/format'
+import { api } from '@fin/lib/api'
+import { acumuladoComparado, anosDisponiveis, compararGastos, despesasIncomuns, diaDeCorte, gastosPorCategoriaAno, mesAnterior, mesesComDados, preverMes, resumoAno, resumoMes, type Previsao } from '@fin/lib/analytics'
+import { fmtBRL, fmtPct, competencia, nomeMes, fmtData } from '@fin/lib/format'
 import { PeriodoSelector } from '@fin/components/PeriodoSelector'
 import { Card, Kpi, Vazio } from '@fin/components/ui'
-import { CategoriasBarras, DiarioChart, SaldoMesChart, ComparativoChart, GruposDonut, MesesChart, AcumuladoChart, AnosChart } from '@fin/components/charts/Charts'
+import { AcumuladoComparadoChart, CategoriasBarras, MesesChart, AcumuladoChart, AnosChart } from '@fin/components/charts/Charts'
 import { CORES } from '@fin/components/charts/common'
 import { LancamentoForm } from '@fin/components/LancamentoForm'
 
@@ -21,8 +22,8 @@ export function Dashboard() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <h1 className="text-lg font-semibold">{p.modo === 'mensal' ? competencia(p.ano, p.mes) : `Ano de ${p.ano}`}</h1>
-        <button className="btn-primary" onClick={() => setNovo(true)}>+ Lançamento</button>
+        <h1 className="text-xl font-semibold">{p.modo === 'mensal' ? competencia(p.ano, p.mes) : `Ano de ${p.ano}`}</h1>
+        <button className="btn-primary" onClick={() => setNovo(true)}>Novo lançamento</button>
       </div>
       <PeriodoSelector anos={anos} ano={p.ano} mes={p.modo === 'mensal' ? p.mes : null} mesesComDados={meses} onAno={p.setAno} onMes={(m) => m && p.setMes(m)} modo={p.modo} onModo={p.setModo} />
       {p.modo === 'mensal' ? <Mensal /> : <Anual />}
@@ -34,120 +35,106 @@ export function Dashboard() {
 const delta = (a: number, b: number | undefined | null) => (b && b !== 0 ? (a - b) / Math.abs(b) : null)
 
 function Mensal() {
-  const { lancamentos: L } = useStore()
+  const { lancamentos: L, recorrencias, recarregar, aviso } = useStore()
+  const { conferir } = usePat()
   const { ano, mes } = usePeriodo()
   const nav = useNavigate()
+  const [cat, setCat] = useState<string | null>(null)
+  const [lancar, setLancar] = useState<Partial<LancamentoInput> | null>(null)
+  const p = mesAnterior(ano, mes)
   const r = useMemo(() => resumoMes(L, ano, mes), [L, ano, mes])
-  const ant = useMemo(() => { const m = mesAnterior(ano, mes); return resumoMes(L, m.ano, m.mes) }, [L, ano, mes])
-  const { media, meses: nMedia } = useMemo(() => mediaAnteriores(L, ano, mes), [L, ano, mes])
-  const cats = useMemo(() => gastosPorCategoria(L, ano, mes, 'categoria'), [L, ano, mes])
-  const [catSel, setCatSel] = useState<string | null>(null)
-  const subs = useMemo(() => (catSel ? gastosPorCategoria(L, ano, mes, 'subcategoria', catSel) : []), [L, ano, mes, catSel])
-  const diario = useMemo(() => evolucaoDiaria(L, ano, mes), [L, ano, mes])
-  const variacoes = useMemo(() => variacaoCategorias(L, ano, mes, 'subcategoria').filter((v) => Math.abs(v.delta) >= 1), [L, ano, mes])
-  const texto = useMemo(() => descricaoMensal(L, ano, mes), [L, ano, mes])
+  const corte = useMemo(() => diaDeCorte(L, ano, mes), [L, ano, mes])
+  const prev = useMemo(() => (corte != null ? preverMes(L, recorrencias, ano, mes, corte) : null), [L, recorrencias, ano, mes, corte])
+  const comp = useMemo(() => compararGastos(L, ano, mes, corte), [L, ano, mes, corte])
+  const detalhe = useMemo(() => (cat ? compararGastos(L, ano, mes, corte, cat) : comp), [L, ano, mes, corte, cat, comp])
+  const pontos = useMemo(() => acumuladoComparado(L, ano, mes, corte, prev?.gastosPrevistos ?? null), [L, ano, mes, corte, prev])
   const incomuns = useMemo(() => despesasIncomuns(L, ano, mes, r.renda), [L, ano, mes, r.renda])
-  const prevNome = `vs. ${nomeMesCurto(mesAnterior(ano, mes).mes)}`
+  useEffect(() => setCat(null), [ano, mes])
 
-  if (!r.temDados) return <Card><Vazio>Nenhum lançamento em {competencia(ano, mes)}. Adicione um lançamento ou escolha outro mês.</Vazio></Card>
+  if (!r.temDados) return <Vazio>Nenhum lançamento em {competencia(ano, mes)}.</Vazio>
+
+  const temAnterior = comp.anterior > 0
+  const dif = comp.atual - comp.anterior
+  const nomeAnt = nomeMes(p.mes).toLowerCase()
+  const maior = Math.max(...detalhe.linhas.map((l) => l.atual), 1)
+  const liquidoInvest = r.resgates - r.aportes
+  const comp2 = `${ano}-${String(mes).padStart(2, '0')}`
+  const lancarConta = async (f: Previsao['faltam'][number]) => {
+    if (f.recorrencia) {
+      const x = f.recorrencia
+      setLancar({ data: diaNoMes(comp2, x.dia), descricao: x.descricao, tipo: x.tipo, valor: x.valor, grupo: x.grupo, categoria: x.categoria, subcategoria: x.subcategoria, conta: x.conta, formaPagamento: x.formaPagamento, recorrenciaId: x.id })
+    } else if (f.conta) setLancar({ data: diaNoMes(comp2, f.conta.dia), descricao: f.conta.descricao, tipo: 'despesa', valor: f.conta.valor, grupo: f.conta.grupo, categoria: f.conta.categoria, subcategoria: f.conta.subcategoria })
+  }
+  const gerar = async () => { try { const g = await api.gerarRecorrencias(ano, mes); await recarregar(); aviso(`${g.criados} lançamento(s) gerado(s).`) } catch (e) { aviso((e as Error).message, 'erro') } }
 
   return (
-    <>
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
-        <Kpi rotulo="Renda líquida" valor={r.renda} cor={CORES.renda} delta={ant.temDados ? delta(r.renda, ant.renda) : null} deltaRotulo={prevNome} sub={r.deducoes ? `bruta ${fmtBRL(r.receitaBruta)} − descontos ${fmtBRL(r.deducoes)}` : undefined} />
-        <Kpi rotulo="Gastos totais" valor={r.gastos} cor={CORES.gastos} delta={ant.temDados ? delta(r.gastos, ant.gastos) : null} deltaRotulo={prevNome} invertido sub={`${fmtPct(r.pctComprometido)} da renda`} />
-        <Kpi rotulo="Aportes em investimentos" valor={r.aportes} cor={CORES.invest} sub={`${fmtPct(r.pctInvestido)} da renda${r.resgates ? ` · resgates ${fmtBRL(r.resgates)}` : ''}`} />
-        <Kpi rotulo="Saldo do mês" valor={r.saldo} cor={CORES.saldo} delta={ant.temDados ? delta(r.saldo, ant.saldo) : null} deltaRotulo={prevNome} sub="renda − gastos − aportes + resgates" />
-        <div className="card p-4 col-span-2 lg:col-span-1">
-          <div className="text-xs text-ink-2">Comparações</div>
-          <dl className="mt-1 text-xs space-y-1">
-            <div className="flex justify-between gap-2"><dt className="text-muted">Gastos {prevNome}</dt><dd className={`tnum ${r.gastos <= ant.gastos ? 'text-good' : 'text-bad'}`}>{ant.temDados ? fmtPctDelta(delta(r.gastos, ant.gastos) ?? 0) : '—'}</dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-muted">Gastos vs. média ({nMedia} m.)</dt><dd className={`tnum ${media && r.gastos <= media.gastos ? 'text-good' : 'text-bad'}`}>{media ? fmtPctDelta(delta(r.gastos, media.gastos) ?? 0) : '—'}</dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-muted">Renda vs. média</dt><dd className="tnum">{media ? fmtPctDelta(delta(r.renda, media.renda) ?? 0) : '—'}</dd></div>
-            <div className="flex justify-between gap-2"><dt className="text-muted">Saldo médio anterior</dt><dd className="tnum">{media ? fmtBRL(media.saldo) : '—'}</dd></div>
-          </dl>
+    <div className="space-y-10">
+      <section className="flex flex-wrap items-end gap-x-16 gap-y-6">
+        <div>
+          <div className="text-ink-2">{prev ? (prev.saldoPrevisto >= 0 ? 'Deve sobrar no mês' : 'Deve faltar no mês') : r.saldo >= 0 ? 'Sobrou no mês' : 'Faltou no mês'}</div>
+          <div className={`text-5xl font-semibold tracking-tight mt-1 tnum ${(prev?.saldoPrevisto ?? r.saldo) < 0 ? 'text-bad' : ''}`}>{fmtBRL(Math.abs(prev?.saldoPrevisto ?? r.saldo))}</div>
         </div>
-        <CardPatrimonio ano={ano} mes={mes} aporteFinancas={r.aportes - r.resgates} temAporte={r.aportes > 0 || r.resgates > 0} />
-      </div>
+        <table className="text-[15px] tnum"><tbody>
+          <Parcela nome="Renda líquida" nota={r.deducoes ? `bruta ${fmtBRL(r.receitaBruta)}` : undefined} v={r.renda} />
+          {!!prev?.rendaAGerar && <Parcela nome="Renda recorrente a gerar" v={prev.rendaAGerar} acao={<button className="btn-link ml-2" onClick={gerar}>gerar</button>} />}
+          <Parcela nome={corte != null ? `Gasto até o dia ${corte}` : 'Gastos'} v={-r.gastos} />
+          {!!prev?.totalFaltam && <Parcela nome="Contas que ainda faltam" v={-prev.totalFaltam} />}
+          {!!prev?.restante && <Parcela nome="Dia a dia até o fim do mês" nota="estimativa" v={-prev.restante} />}
+          {!!liquidoInvest && <Parcela nome={liquidoInvest > 0 ? 'Resgatado dos investimentos' : 'Aplicado em investimentos'} v={liquidoInvest} />}
+        </tbody></table>
+      </section>
 
-      <div className="grid lg:grid-cols-2 gap-4">
-        <Card title={catSel ? `Subcategorias de ${catSel}` : 'Gastos por categoria'} subtitle={catSel ? 'Clique em voltar para ver todas as categorias' : 'Clique em uma barra para detalhar'} actions={catSel && <div className="flex gap-1"><Link className="btn-ghost !py-1 text-xs" to={`/financas/tendencias?${new URLSearchParams({ cat: catSel })}`}>ver tendência ↗</Link><button className="btn-ghost !py-1 text-xs" onClick={() => setCatSel(null)}>← voltar</button></div>}>
-          <CategoriasBarras itens={catSel ? subs : cats} total={r.gastos} onClick={catSel ? undefined : setCatSel} />
-        </Card>
-        <Card title="Renda, gastos e investimentos" subtitle="Média dos meses anteriores, mês anterior e mês atual">
-          <ComparativoChart series={[{ nome: `Média ${nMedia}m`, r: media }, { nome: nomeMesCurto(mesAnterior(ano, mes).mes), r: ant.temDados ? ant : null }, { nome: nomeMesCurto(mes), r }]} />
-        </Card>
-      </div>
-
-      <Card title="Resumo do mês" subtitle="Descrição gerada a partir dos números registrados">
-        <div className="text-sm leading-relaxed space-y-2 text-ink-2">{texto.map((t, i) => <p key={i}>{t}</p>)}</div>
-      </Card>
-
-      <div className="grid lg:grid-cols-2 gap-4">
-        <Card title="Evolução diária dos gastos" subtitle="Somente lançamentos com data no mês; acumulado inclui os totais consolidados">
-          <DiarioChart pontos={diario} />
-        </Card>
-        <Card title="Saldo ao longo do mês" subtitle="Renda, descontos e aportes sem dia entram no dia 1">
-          <SaldoMesChart pontos={diario} />
-        </Card>
-        <Card title="Fixas × variáveis" subtitle="Gastos por natureza: Fixas (recorrentes e previsíveis) × Variáveis, Extras e Adicionais">
-          <GruposDonut porGrupo={r.porGrupo} total={r.gastos} />
-        </Card>
-        <Card title="Categorias que mais variaram" subtitle={`Em relação a ${nomeMes(mesAnterior(ano, mes).mes)}`}>
-          {!ant.temDados ? <Vazio>Sem dados do mês anterior.</Vazio> : (
-            <table className="data">
-              <thead><tr><th>Subcategoria</th><th className="text-right">Anterior</th><th className="text-right">Atual</th><th className="text-right">Variação</th></tr></thead>
-              <tbody>
-                {[...variacoes.slice(0, 5), ...variacoes.slice(5).slice(-4).filter((v) => v.delta < 0)].map((v) => (
-                  <tr key={v.nome}><td>{v.nome}</td><td className="text-right tnum text-muted">{fmtBRL(v.anterior)}</td><td className="text-right tnum">{fmtBRL(v.atual)}</td>
-                    <td className={`text-right tnum ${v.delta > 0 ? 'text-bad' : 'text-good'}`}>{v.delta > 0 ? '+' : ''}{fmtBRL(v.delta)}{v.pct != null && <span className="text-muted text-xs"> ({fmtPctDelta(v.pct)})</span>}</td></tr>
-                ))}
-              </tbody>
-            </table>
+      <div className="grid xl:grid-cols-[3fr_2fr] gap-x-12 gap-y-8">
+        <section className="min-w-0">
+          <h2 className="titulo mb-3">{!temAnterior ? 'Gasto acumulado' : Math.abs(dif) < 1 ? `Mesmo gasto de ${nomeAnt}` : `${fmtBRL(Math.abs(dif))} a ${dif < 0 ? 'menos' : 'mais'} que em ${nomeAnt}${corte != null ? ', no mesmo dia' : ''}`}</h2>
+          <AcumuladoComparadoChart pontos={pontos} nome={nomeMes(mes)} nomeAnterior={nomeMes(p.mes)} />
+        </section>
+        <div className="space-y-8 min-w-0">
+          {!!prev?.faltam.length && (
+            <section>
+              <h2 className="titulo mb-1">Todo mês tem, em {nomeMes(mes).toLowerCase()} ainda não</h2>
+              <ul>{prev.faltam.map((f) => <li key={f.recorrencia?.id ?? `${f.conta?.categoria}|${f.conta?.subcategoria}`} className="linha !flex-nowrap"><span className="flex-1 min-w-0 truncate">{f.nome}</span><span className="tnum">{fmtBRL(f.valor)}</span><button className="btn-link" onClick={() => lancarConta(f)}>Lançar</button></li>)}</ul>
+            </section>
           )}
-        </Card>
+          {incomuns.length > 0 && (
+            <section>
+              <h2 className="titulo mb-1">Fora do habitual</h2>
+              <ul>{incomuns.map((l) => <li key={l.id} className="linha !flex-nowrap"><button className="flex-1 min-w-0 truncate text-left underline decoration-dotted" onClick={() => nav(`/financas/lancamentos?id=${l.id}`)}>{l.descricao}</button><span className="text-sm text-muted">{fmtData(l.data).slice(0, 5)}</span><span className="tnum">{fmtBRL(l.valor)}</span></li>)}</ul>
+            </section>
+          )}
+          {conferir.total > 0 && <p className="text-sm text-ink-2">No Patrimônio, <Link className="btn-link" to="/patrimonio/conferir">{conferir.total === 1 ? '1 item' : `${conferir.total} itens`} para conferir</Link>.</p>}
+        </div>
       </div>
-      {incomuns.length > 0 && (
-        <Card title="Despesas fora do padrão" subtitle="Acima de 8% da renda do mês ou 3× a mediana histórica da subcategoria">
-          <ul className="text-sm divide-y" style={{ borderColor: 'var(--grid)' }}>
-            {incomuns.map((l) => (
-              <li key={l.id} className="flex items-center gap-3 py-1.5 cursor-pointer hover:bg-surface-2 rounded px-1" onClick={() => nav(`/financas/lancamentos?id=${l.id}`)}>
-                <span className="text-muted text-xs w-12 tnum">{fmtData(l.data).slice(0, 5)}</span><span className="flex-1 truncate">{l.descricao}</span>
-                <span className="chip">{l.subcategoria ?? l.categoria}</span><span className="tnum font-medium">{fmtBRL(l.valor)}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-    </>
+
+      <section>
+        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
+          <h2 className="titulo">{cat ?? 'Para onde foi'}</h2>
+          {cat && <div className="flex gap-4"><Link className="btn-link" to={`/financas/tendencias?${new URLSearchParams({ cat })}`}>Ver tendência</Link><button className="btn-link" onClick={() => setCat(null)}>Todas as categorias</button></div>}
+        </div>
+        <table className="data espacosa">
+          <thead><tr><th className="w-56">{cat ? 'Subcategoria' : 'Categoria'}</th><th /><th className="text-right">{corte != null ? `Até o dia ${corte}` : nomeMes(mes)}</th>{temAnterior && <><th className="text-right">{nomeMes(p.mes)}{corte != null && ', mesmo dia'}</th><th className="text-right">Diferença</th></>}</tr></thead>
+          <tbody>
+            {detalhe.linhas.map((l) => (
+              <tr key={l.nome}>
+                <td>{cat ? l.nome : <button className="text-left hover:underline" onClick={() => setCat(l.nome)}>{l.nome}</button>}</td>
+                <td className="w-[36%] !pr-6"><div aria-hidden style={{ height: 11, width: `${Math.max(0, (l.atual / maior) * 100)}%`, background: 'var(--gastos)', borderRadius: '0 4px 4px 0' }} /></td>
+                <td className="text-right tnum">{fmtBRL(l.atual)}</td>
+                {temAnterior && <><td className="text-right tnum text-ink-2">{fmtBRL(l.anterior)}</td><td className={`text-right tnum ${Math.abs(l.delta) >= Math.max(100, comp.anterior * 0.02) ? 'font-semibold' : 'text-ink-2'}`}>{Math.abs(l.delta) < 0.01 ? 'igual' : `${l.delta > 0 ? '+' : '−'}${fmtBRL(Math.abs(l.delta))}`}</td></>}
+              </tr>))}
+            <tr className="font-semibold"><td>Total</td><td /><td className="text-right tnum">{fmtBRL(detalhe.atual)}</td>{temAnterior && <><td className="text-right tnum">{fmtBRL(detalhe.anterior)}</td><td className="text-right tnum">{`${detalhe.atual >= detalhe.anterior ? '+' : '−'}${fmtBRL(Math.abs(detalhe.atual - detalhe.anterior))}`}</td></>}</tr>
+          </tbody>
+        </table>
+        <p className="text-sm text-muted mt-2">Fixas {fmtBRL(r.porGrupo.Fixas)} · variáveis {fmtBRL(r.gastos - (r.porGrupo.Fixas ?? 0))}</p>
+      </section>
+      <LancamentoForm aberto={!!lancar} onFechar={() => setLancar(null)} base={lancar} />
+    </div>
   )
 }
 
-/** Patrimônio líquido do mês (do Patrimônio) e se o aporte do mês confere com o Finanças. */
-function CardPatrimonio({ ano, mes, aporteFinancas, temAporte }: { ano: number; mes: number; aporteFinancas: number; temAporte: boolean }) {
-  const { base, ix, oculto } = usePat()
-  // mês sem fechamento (ainda não atualizado no Patrimônio): mostra o último fechamento dos 6 meses anteriores
-  const atual = useMemo(() => {
-    let m = { ano, mes }
-    for (let i = 0; i < 7; i++) { const p = patrimonioEm(base, ix, m.ano, m.mes); if (p.liquido != null) return p; m = mesAnterior(m.ano, m.mes) }
-    return patrimonioEm(base, ix, ano, mes)
-  }, [base, ix, ano, mes])
-  const outroMes = atual.ano !== ano || atual.mes !== mes
-  const ant = useMemo(() => { const m = mesAnterior(atual.ano, atual.mes); return patrimonioEm(base, ix, m.ano, m.mes) }, [base, ix, atual.ano, atual.mes])
-  const fluxo = base.fluxosConsolidados.find((f) => f.ano === ano && f.mes === mes)
-  const aporte = fluxo?.aportesLiquidos ?? null
-  const situacao = aporte == null ? (temAporte ? { t: 'não importado', ok: false } : null)
-    : Math.abs(aporte - aporteFinancas) < 0.005 ? { t: 'confere', ok: true } : { t: 'difere', ok: false }
-  const variacao = atual.liquido != null && ant.liquido != null ? atual.liquido - ant.liquido : null
-  return (
-    <Link to="/patrimonio" className="card p-4 col-span-2 lg:col-span-1 hover:bg-surface-2 transition-colors">
-      <div className="flex items-center gap-2 text-xs text-ink-2"><span className="inline-block w-2 h-2 rounded-full" style={{ background: CORES.invest }} aria-hidden />Patrimônio líquido{outroMes && atual.liquido != null && <span className="text-muted">({nomeMesCurto(atual.mes)}/{String(atual.ano).slice(2)})</span>}</div>
-      {atual.liquido == null ? <div className="text-sm text-muted mt-1">sem fechamento recente</div>
-        : <div className={`text-xl font-semibold mt-1 tnum truncate ${oculto ? 'oculto' : ''}`}>{fmtBRL(atual.liquido)}</div>}
-      {variacao != null && <div className={`text-xs mt-0.5 ${variacao >= 0 ? 'text-good' : 'text-bad'}`}>{variacao >= 0 ? '▲' : '▼'} <span className={oculto ? 'oculto' : ''}>{fmtBRL(Math.abs(variacao))}</span> <span className="text-muted">vs. {nomeMesCurto(mesAnterior(atual.ano, atual.mes).mes)}</span></div>}
-      {situacao && <div className="text-xs mt-1 text-muted">Aporte do mês: <span className={situacao.ok ? 'tag-ok' : 'tag-warn'}>{situacao.t}</span></div>}
-    </Link>
-  )
+const diaNoMes = (comp: string, dia: number) => `${comp}-${String(Math.min(dia || 1, new Date(Number(comp.slice(0, 4)), Number(comp.slice(5, 7)), 0).getDate())).padStart(2, '0')}`
+
+function Parcela({ nome, v, nota, acao }: { nome: string; v: number; nota?: string; acao?: ReactNode }) {
+  return <tr><td className="py-0.5 pr-6 text-ink-2">{nome}{nota && <span className="text-muted"> ({nota})</span>}{acao}</td><td className="py-0.5 text-right whitespace-nowrap">{v < 0 ? '−' : ''}{fmtBRL(Math.abs(v))}</td></tr>
 }
 
 function Anual() {
@@ -173,7 +160,7 @@ function Anual() {
         <MesesChart meses={ra.meses} onClickMes={(m) => irPara(ano, m)} />
         <div className="overflow-x-auto mt-3">
           <table className="data min-w-[720px]">
-            <thead><tr><th>Mês</th><th className="text-right">Renda</th><th className="text-right">Gastos</th><th className="text-right">Fixas</th><th className="text-right">Variáveis</th><th className="text-right">Investimentos</th><th className="text-right">Resgates</th><th className="text-right">Saldo</th><th className="text-right">% comprometido</th></tr></thead>
+            <thead><tr><th>Mês</th><th className="text-right">Renda</th><th className="text-right">Gastos</th><th className="text-right">Fixas</th><th className="text-right">Variáveis</th><th className="text-right">Investimentos</th><th className="text-right">Resgates</th><th className="text-right">Saldo</th><th className="text-right">% gasto</th></tr></thead>
             <tbody>
               {ra.meses.map((m) => (
                 <tr key={m.mes} className={m.temDados ? 'cursor-pointer' : 'text-muted'} onClick={() => m.temDados && irPara(ano, m.mes)}>

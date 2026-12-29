@@ -105,6 +105,13 @@ table.data.espacosa { font-size: .9375rem; }
 table.data.espacosa th { padding-left: 0; font-size: .8125rem; }
 table.data.espacosa td { padding: .65rem .5rem .65rem 0; }
 table.data.espacosa tr:hover td { background: transparent; }
+table.data td.tnum { white-space: nowrap; }
+/* tabela larga: os botões da linha ficam visíveis à direita */
+table.fim-fixo td:last-child { position: sticky; right: 0; background: var(--surface); }
+/* botões da linha: aparecem ao passar o mouse ou navegar por teclado */
+table.data td.acoes > * { opacity: 0; transition: opacity .12s; }
+table.data tr:hover td.acoes > *, table.data tr:focus-within td.acoes > * { opacity: 1; }
+@media (hover: none) { table.data td.acoes > * { opacity: 1; } }
 /* calendário de conferência */
 .mes { display: flex; align-items: center; justify-content: center; height: 1.75rem; border-radius: 5px; font-size: .75rem; }
 a.mes:hover { filter: brightness(1.15); }

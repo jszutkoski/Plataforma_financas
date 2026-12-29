@@ -4,10 +4,12 @@ import { TIPOS, TIPO_LABEL, GRUPOS_DESPESA } from '@fin-shared/types'
 import { useStore } from '@fin/lib/store'
 import { usePeriodo } from '@fin/lib/periodo'
 import { api } from '@fin/lib/api'
-import { fmtBRL, parseValorBR, competencia, hojeISO } from '@fin/lib/format'
+import { contasMensais, type ContaMensal } from '@fin/lib/analytics'
+import { fmtBRL, parseValorBR, competencia, hojeISO, nomeMesCurto } from '@fin/lib/format'
 import { Card, Campo, Confirm, Modal, Vazio } from '@fin/components/ui'
 import { FORMAS } from '@fin/components/LancamentoForm'
 
+const mesCurto = (c: string) => `${nomeMesCurto(Number(c.slice(5, 7)))}/${c.slice(0, 4)}`
 const vazia = (): Omit<Recorrencia, 'id'> => ({ descricao: '', valor: 0, tipo: 'despesa', grupo: 'Fixas', categoria: null, subcategoria: null, conta: null, formaPagamento: null, dia: 1, inicio: hojeISO().slice(0, 7), fim: null, observacoes: null, ativo: true })
 
 export function Recorrentes() {
@@ -21,6 +23,10 @@ export function Recorrentes() {
   const geradasNoMes = useMemo(() => new Set(lancamentos.filter((l) => l.recorrenciaId && l.ano === p.ano && l.mes === p.mes).map((l) => l.recorrenciaId)), [lancamentos, p.ano, p.mes])
   const cats = useMemo(() => categorias.filter((c) => c.parentId == null && c.tipo === form?.tipo), [categorias, form?.tipo])
   const subs = useMemo(() => { const pai = cats.find((c) => c.nome === form?.categoria); return pai ? categorias.filter((c) => c.parentId === pai.id) : [] }, [categorias, cats, form?.categoria])
+
+  // contas que se repetem todo mês e ainda não têm modelo
+  const sugestoes = useMemo(() => contasMensais(lancamentos, p.ano, p.mes).filter((c) => !recorrencias.some((r) => r.categoria === c.categoria && r.subcategoria === c.subcategoria)), [lancamentos, recorrencias, p.ano, p.mes])
+  const cadastrar = (c: ContaMensal) => { setForm({ ...vazia(), descricao: c.descricao, valor: c.valor, grupo: c.grupo, categoria: c.categoria, subcategoria: c.subcategoria, dia: c.dia || 1, inicio: `${p.ano}-${String(p.mes).padStart(2, '0')}` }); setValorTxt(c.valor.toFixed(2).replace('.', ',')); setErro(null) }
 
   const abrir = (r?: Recorrencia) => { setForm(r ? { ...r } : vazia()); setValorTxt(r ? r.valor.toFixed(2).replace('.', ',') : ''); setErro(null) }
   const salvar = async (e: React.FormEvent) => {
@@ -56,7 +62,7 @@ export function Recorrentes() {
             <tbody>{recorrencias.map((r) => (
               <tr key={r.id} className={r.ativo ? '' : 'text-muted'}>
                 <td>{r.descricao}{!r.ativo && <span className="chip ml-2">inativa</span>}</td><td>{TIPO_LABEL[r.tipo]}</td><td className="text-ink-2">{r.categoria}{r.subcategoria ? ` › ${r.subcategoria}` : ''}</td>
-                <td className="text-right tnum">{fmtBRL(r.valor)}</td><td className="text-right tnum">{r.dia}</td><td className="tnum text-xs">{r.inicio}{r.fim ? ` → ${r.fim}` : ' → …'}</td>
+                <td className="text-right tnum">{fmtBRL(r.valor)}</td><td className="text-right tnum">{r.dia}</td><td className="text-sm whitespace-nowrap">{r.fim ? `${mesCurto(r.inicio)} a ${mesCurto(r.fim)}` : `desde ${mesCurto(r.inicio)}`}</td>
                 <td className="text-xs">{geradasNoMes.has(r.id) ? <span className="text-good">gerado</span> : <span className="text-muted">pendente</span>}</td>
                 <td className="text-right whitespace-nowrap"><button className="btn-ghost !px-2 !py-0.5 text-xs" onClick={() => abrir(r)}>Editar</button><button className="btn-ghost !px-2 !py-0.5 text-xs ml-1" onClick={() => alternar(r)}>{r.ativo ? 'Pausar' : 'Ativar'}</button><button className="btn-ghost !px-2 !py-0.5 text-xs ml-1 text-bad" onClick={() => setExcluir(r)}>✕</button></td>
               </tr>))}</tbody>
@@ -64,6 +70,12 @@ export function Recorrentes() {
         )}
         {totalMensal > 0 && <p className="text-xs text-ink-2 mt-3 tnum">Despesas recorrentes ativas: {fmtBRL(totalMensal)}/mês</p>}
       </Card>
+      {sugestoes.length > 0 && (
+        <section>
+          <h2 className="titulo mb-1">Também se repetem todo mês</h2>
+          <ul>{sugestoes.map((c) => <li key={`${c.categoria}|${c.subcategoria}`} className="linha"><span className="flex-1">{c.descricao}<span className="text-muted"> · {c.categoria}{c.subcategoria && ` › ${c.subcategoria}`}</span></span><span className="tnum">{fmtBRL(c.valor)}</span><button className="btn-link" onClick={() => cadastrar(c)}>Cadastrar</button></li>)}</ul>
+        </section>
+      )}
       <Modal aberto={!!form} titulo={form?.id ? 'Editar recorrência' : 'Nova recorrência'} onFechar={() => setForm(null)}>
         {form && (
           <form onSubmit={salvar} className="grid grid-cols-1 sm:grid-cols-2 gap-3">

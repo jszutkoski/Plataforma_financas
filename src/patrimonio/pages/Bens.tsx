@@ -32,18 +32,15 @@ export function BensDividas() {
 
       <Card title="Bens" subtitle="Imóveis, veículos e outros bens relevantes." actions={<button className="btn-primary !py-1" onClick={() => setBemForm('novo')}>Novo bem</button>}>
         {base.bens.length === 0 ? <Vazio>Nenhum bem cadastrado. Enquanto não houver, o painel mostra o patrimônio como incompleto.</Vazio> : (
-          <div className="overflow-x-auto"><table className="data whitespace-nowrap">
-            <thead><tr><th>Bem</th><th>Categoria</th><th>Aquisição</th><th className="text-right">Propriedade</th><th className="text-right">Avaliação (100%)</th><th>Data · fonte</th><th className="text-right">Minha participação</th><th>Dívida vinculada</th><th></th></tr></thead>
+          <div className="overflow-x-auto"><table className="data whitespace-nowrap fim-fixo">
+            <thead><tr><th>Bem</th><th className="text-right">Propriedade</th><th className="text-right">Avaliação (100%)</th><th>Data · fonte</th><th className="text-right">Minha participação</th><th></th></tr></thead>
             <tbody>{base.bens.map((b) => { const av = avaliacaoAtual(b); const valor = av?.valor ?? b.valorAquisicao; const avs = base.avaliacoesBem.filter((a) => a.bemId === b.id).length; return (
               <tr key={b.id} className={b.situacao === 'vendido' ? 'text-muted' : ''}>
-                <td><div>{b.nome}</div><div className="text-xs text-muted">{[b.localizacao, b.area ? `${b.area} m²` : null, b.marca, b.modelo, b.anoFabricacao].filter(Boolean).join(' · ')}{b.situacao === 'vendido' && <> · vendido em {b.dataVenda ? fmtData(b.dataVenda) : '?'}</>}</div></td>
-                <td className="text-xs">{CATEGORIA_BEM_LABEL[b.categoria]}</td>
-                <td className="text-xs">{b.dataAquisicao ? fmtData(b.dataAquisicao) : '—'}{b.valorAquisicao != null && <> · <Valor v={b.valorAquisicao} /></>}</td>
+                <td><div>{b.nome}</div><div className="text-xs text-muted whitespace-normal">{[CATEGORIA_BEM_LABEL[b.categoria], b.area ? `${b.area} m²` : null, b.marca, b.modelo, b.anoFabricacao, b.localizacao].filter(Boolean).join(' · ')}{(b.dataAquisicao || b.valorAquisicao != null) && <div>comprado{b.dataAquisicao && ` em ${fmtData(b.dataAquisicao)}`}{b.valorAquisicao != null && <> por <Valor v={b.valorAquisicao} /></>}</div>}{b.situacao === 'vendido' && <> · vendido em {b.dataVenda ? fmtData(b.dataVenda) : '?'}</>}</div></td>
                 <td className="text-right tnum">{fmtPct(b.percentualPropriedade)}</td>
                 <td className="text-right"><Valor v={valor} vazio="sem avaliação" />{!av && b.valorAquisicao != null && <span className="text-xs text-muted" title="sem avaliação; usando valor de aquisição"> (aquisição)</span>}</td>
                 <td className="text-xs">{av ? `${fmtData(av.data)} · ${av.fonte}` : '—'}{avs > 1 && <span className="text-muted"> ({avs} avaliações)</span>}</td>
                 <td className="text-right font-medium"><Valor v={valor != null ? Math.round(valor * b.percentualPropriedade * 100) / 100 : null} vazio="—" /></td>
-                <td className="text-xs">{b.dividaId ? base.dividas.find((d) => d.id === b.dividaId)?.nome ?? '?' : '—'}</td>
                 <td className="text-right whitespace-nowrap"><button className="btn-ghost !py-0.5 !px-2 text-xs" onClick={() => setAvForm(b)}>Nova avaliação</button> <button className="btn-ghost !py-0.5 !px-2 text-xs" onClick={() => setBemForm(b)}>Editar</button> <button className="btn-ghost !py-0.5 !px-2 text-xs" onClick={() => setExcluir({ t: 'bens', id: b.id, nome: b.nome })}>Excluir</button></td>
               </tr>) })}</tbody>
           </table></div>
@@ -54,10 +51,10 @@ export function BensDividas() {
 
       <Card title="Dívidas" subtitle="Financiamentos, empréstimos e outras dívidas de minha responsabilidade." actions={<button className="btn-primary !py-1" onClick={() => setDivForm('nova')}>Nova dívida</button>}>
         {base.dividas.length === 0 ? <Vazio>Nenhuma dívida cadastrada.</Vazio> : (
-          <div className="overflow-x-auto"><table className="data whitespace-nowrap">
-            <thead><tr><th>Dívida</th><th>Instituição · tipo</th><th>Início</th><th>Vencimento</th><th>Bem relacionado</th><th className="text-right">Saldo devedor</th><th>Posição em</th><th>Situação</th><th></th></tr></thead>
+          <div className="overflow-x-auto"><table className="data whitespace-nowrap fim-fixo">
+            <thead><tr><th>Dívida</th><th>Prazo</th><th>Bem relacionado</th><th className="text-right">Saldo devedor</th><th>Posição em</th><th>Situação</th><th></th></tr></thead>
             <tbody>{base.dividas.map((d) => { const sd = saldoAtual(d); return (
-              <tr key={d.id}><td>{d.nome}</td><td className="text-xs">{[d.instituicao, d.tipo].filter(Boolean).join(' · ') || '—'}</td><td className="text-xs">{d.dataInicio ? fmtData(d.dataInicio) : '—'}</td><td className="text-xs">{d.vencimento ? fmtData(d.vencimento) : '—'}</td><td className="text-xs">{d.bemId ? base.bens.find((b) => b.id === d.bemId)?.nome : '—'}</td>
+              <tr key={d.id}><td><div>{d.nome}</div><div className="text-xs text-muted whitespace-normal">{[d.instituicao, d.tipo].filter(Boolean).join(' · ')}</div></td><td className="text-xs">{d.dataInicio ? fmtData(d.dataInicio) : '…'} a {d.vencimento ? fmtData(d.vencimento) : '…'}</td><td className="text-xs">{d.bemId ? base.bens.find((b) => b.id === d.bemId)?.nome : '—'}</td>
                 <td className="text-right font-medium"><Valor v={sd?.saldoDevedor} vazio="sem saldo" /></td><td className="text-xs">{sd ? fmtData(sd.data) : '—'}</td><td><Tag s={d.situacao === 'ativa' ? 'ativo' : 'encerrado'} /></td>
                 <td className="text-right whitespace-nowrap"><button className="btn-ghost !py-0.5 !px-2 text-xs" onClick={() => setSaldoForm(d)}>Novo saldo</button> <button className="btn-ghost !py-0.5 !px-2 text-xs" onClick={() => setDivForm(d)}>Editar</button> <button className="btn-ghost !py-0.5 !px-2 text-xs" onClick={() => setExcluir({ t: 'dividas', id: d.id, nome: d.nome })}>Excluir</button></td></tr>) })}</tbody>
           </table></div>
@@ -66,10 +63,10 @@ export function BensDividas() {
           <table className="data mt-2"><thead><tr><th>Dívida</th><th>Data</th><th className="text-right">Saldo devedor</th><th>Obs.</th><th></th></tr></thead><tbody>{[...base.saldosDivida].sort((a, b) => b.data.localeCompare(a.data)).map((x) => <tr key={x.id}><td>{base.dividas.find((d) => d.id === x.dividaId)?.nome}</td><td>{fmtData(x.data)}</td><td className="text-right"><Valor v={x.saldoDevedor} /></td><td>{x.observacoes}</td><td className="text-right"><button className="btn-ghost !py-0.5 !px-2" onClick={() => setExcluir({ t: 'saldosDivida', id: x.id, nome: `saldo de ${fmtData(x.data)}` })}>Excluir</button></td></tr>)}</tbody></table></details>}
       </Card>
 
-      <Card title="Contas (dinheiro disponível)" subtitle="Mesmos nomes do app Finanças, para as duas plataformas falarem da mesma conta. Saldos por mês são informados em Atualizar mês ou aqui." actions={<button className="btn-primary !py-1" onClick={() => setContaForm('nova')}>Nova conta</button>}>
+      <Card title="Contas (dinheiro disponível)" subtitle="Use os mesmos nomes de conta do Finanças. O saldo é informado ao fechar o mês ou aqui." actions={<button className="btn-primary !py-1" onClick={() => setContaForm('nova')}>Nova conta</button>}>
         <a id="contas" />
         {base.contas.length === 0 ? <Vazio>Nenhuma conta cadastrada. Sem contas, o "dinheiro disponível" não entra no patrimônio.</Vazio> : (
-          <div className="overflow-x-auto"><table className="data whitespace-nowrap">
+          <div className="overflow-x-auto"><table className="data whitespace-nowrap fim-fixo">
             <thead><tr><th>Conta</th><th>Instituição · tipo</th><th>No Finanças</th><th className="text-right">Último saldo</th><th>Mês</th><th></th></tr></thead>
             <tbody>{base.contas.map((c) => { const sc = saldoConta(c); return (
               <tr key={c.id} className={c.ativo ? '' : 'text-muted'}><td>{c.nome}</td><td className="text-xs">{[c.instituicao, c.tipo].filter(Boolean).join(' · ')}</td><td className="text-xs">{c.financasNome ?? '—'}</td>

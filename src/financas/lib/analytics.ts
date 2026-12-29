@@ -1,6 +1,5 @@
-import type { Lancamento, Grupo } from '@fin-shared/types'
+import type { Lancamento, Grupo, Recorrencia } from '@fin-shared/types'
 import { GRUPOS_DESPESA } from '@fin-shared/types'
-import { fmtBRL, fmtPct, fmtPctDelta, nomeMes } from './format'
 
 export interface ResumoMes {
   ano: number
@@ -79,32 +78,6 @@ export function mesAnterior(ano: number, mes: number): { ano: number; mes: numbe
   return mes === 1 ? { ano: ano - 1, mes: 12 } : { ano, mes: mes - 1 }
 }
 
-/** Média dos até `n` meses anteriores que possuem dados. */
-export function mediaAnteriores(L: Lancamento[], ano: number, mes: number, n = 12): { media: ResumoMes | null; meses: number } {
-  const acc: ResumoMes[] = []
-  let cur = mesAnterior(ano, mes)
-  const anos = anosDisponiveis(L)
-  const minAno = anos[0] ?? ano
-  while (acc.length < n && cur.ano >= minAno) {
-    const r = resumoMes(L, cur.ano, cur.mes)
-    if (r.temDados) acc.push(r)
-    cur = mesAnterior(cur.ano, cur.mes)
-  }
-  if (!acc.length) return { media: null, meses: 0 }
-  const k = acc.length
-  const avg = (f: (r: ResumoMes) => number) => r2(acc.reduce((s, r) => s + f(r), 0) / k)
-  const porGrupo = { Fixas: 0, Variáveis: 0, Extras: 0, Adicionais: 0 } as Record<Grupo, number>
-  for (const g of GRUPOS_DESPESA) porGrupo[g] = avg((r) => r.porGrupo[g] ?? 0)
-  const renda = avg((r) => r.renda), gastos = avg((r) => r.gastos), aportes = avg((r) => r.aportes)
-  return {
-    meses: k,
-    media: {
-      ano, mes, receitaBruta: avg((r) => r.receitaBruta), deducoes: avg((r) => r.deducoes), renda, gastos, porGrupo, aportes,
-      resgates: avg((r) => r.resgates), saldo: avg((r) => r.saldo), pctComprometido: renda > 0 ? gastos / renda : 0, pctInvestido: renda > 0 ? aportes / renda : 0, n: 0, temDados: true,
-    },
-  }
-}
-
 export interface ItemCategoria { nome: string; valor: number; grupo: Grupo | null; n: number }
 
 export function gastosPorCategoria(L: Lancamento[], ano: number, mes: number, nivel: 'categoria' | 'subcategoria' = 'categoria', filtroCategoria?: string): ItemCategoria[] {
@@ -143,49 +116,6 @@ export function gastosPorCategoriaAno(L: Lancamento[], ano: number, nivel: 'cate
   return [...map.values()].map((i) => ({ ...i, valor: r2(i.valor) })).sort((a, b) => b.valor - a.valor)
 }
 
-export interface PontoDiario { dia: number; data: string; gastos: number; acumulado: number; saldo: number; semDia: number }
-
-/** Evolução diária: gastos com dia conhecido por dia; os sem dia entram como bloco "sem dia" no dia 1. */
-export function evolucaoDiaria(L: Lancamento[], ano: number, mes: number): PontoDiario[] {
-  const M = doMes(L, ano, mes)
-  const dias = new Date(ano, mes, 0).getDate()
-  const gastosDia = new Array(dias + 1).fill(0)
-  const entradasDia = new Array(dias + 1).fill(0)
-  let semDia = 0
-  for (const l of M) {
-    const d = Number(l.data.slice(8, 10))
-    const dia = l.diaConhecido && l.data.startsWith(`${ano}-${String(mes).padStart(2, '0')}`) ? d : 1
-    if (l.tipo === 'despesa') {
-      if (l.diaConhecido) gastosDia[dia] += l.valor
-      else semDia += l.valor
-    } else if (l.tipo === 'receita' || l.tipo === 'resgate') entradasDia[dia] += l.valor
-    else entradasDia[dia] -= l.valor // deduções e aportes
-  }
-  const out: PontoDiario[] = []
-  let acum = 0, saldo = 0
-  for (let dia = 1; dia <= dias; dia++) {
-    const g = gastosDia[dia] + (dia === 1 ? semDia : 0)
-    acum += g
-    saldo += entradasDia[dia] - g
-    const data = `${ano}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`
-    out.push({ dia, data, gastos: r2(gastosDia[dia]), acumulado: r2(acum), saldo: r2(saldo), semDia: dia === 1 ? r2(semDia) : 0 })
-  }
-  return out
-}
-
-export interface VariacaoCategoria { nome: string; atual: number; anterior: number; delta: number; pct: number | null }
-
-export function variacaoCategorias(L: Lancamento[], ano: number, mes: number, nivel: 'categoria' | 'subcategoria' = 'subcategoria'): VariacaoCategoria[] {
-  const prev = mesAnterior(ano, mes)
-  const a = new Map(gastosPorCategoria(L, ano, mes, nivel).map((i) => [i.nome, i.valor]))
-  const b = new Map(gastosPorCategoria(L, prev.ano, prev.mes, nivel).map((i) => [i.nome, i.valor]))
-  const nomes = new Set([...a.keys(), ...b.keys()])
-  return [...nomes].map((nome) => {
-    const atual = a.get(nome) ?? 0, anterior = b.get(nome) ?? 0
-    return { nome, atual, anterior, delta: r2(atual - anterior), pct: anterior > 0 ? (atual - anterior) / anterior : null }
-  }).sort((x, y) => y.delta - x.delta)
-}
-
 export interface ResumoAno {
   ano: number
   meses: ResumoMes[]
@@ -205,36 +135,12 @@ export function resumoAno(L: Lancamento[], ano: number): ResumoAno {
   return { ano, meses, mesesComDados: com.length, totais, medias: { renda: r2(totais.renda / k), gastos: r2(totais.gastos / k), aportes: r2(totais.aportes / k), saldo: r2(totais.saldo / k) } }
 }
 
-/** Subcategorias fixas presentes em pelo menos 3 dos últimos 6 meses com dados (recorrentes). */
-export function gastosRecorrentes(L: Lancamento[], ano: number, mes: number): { nome: string; vezes: number; media: number }[] {
-  const janela: { ano: number; mes: number }[] = []
-  let cur = { ano, mes }
-  const minAno = anosDisponiveis(L)[0] ?? ano
-  while (janela.length < 6 && cur.ano >= minAno) {
-    if (resumoMes(L, cur.ano, cur.mes).temDados) janela.push(cur)
-    cur = mesAnterior(cur.ano, cur.mes)
-  }
-  const cont = new Map<string, { vezes: number; soma: number }>()
-  for (const j of janela) {
-    const vistos = new Set<string>()
-    for (const l of doMes(L, j.ano, j.mes)) {
-      if (l.tipo !== 'despesa' || !l.subcategoria) continue
-      const k = `${l.categoria} › ${l.subcategoria}`
-      const c = cont.get(k) ?? { vezes: 0, soma: 0 }
-      if (!vistos.has(k)) { c.vezes++; vistos.add(k) }
-      c.soma += l.valor
-      cont.set(k, c)
-    }
-  }
-  return [...cont.entries()].filter(([, c]) => c.vezes >= Math.min(3, janela.length) && janela.length >= 2)
-    .map(([nome, c]) => ({ nome, vezes: c.vezes, media: r2(c.soma / c.vezes) })).sort((a, b) => b.media - a.media)
-}
-
-/** Lançamentos individuais fora do padrão: > 8% da renda do mês ou > 3× a mediana da subcategoria no histórico. */
+/** Lançamentos individuais fora do padrão: > 8% da renda do mês ou > 3× a mediana da subcategoria nos últimos 12 meses (preços de anos atrás não servem de régua). */
 export function despesasIncomuns(L: Lancamento[], ano: number, mes: number, renda: number): Lancamento[] {
   const hist = new Map<string, number[]>()
   for (const l of noFluxo(L)) {
-    if (l.tipo !== 'despesa' || (l.ano === ano && l.mes === mes)) continue
+    const ha = ano * 12 + mes - (l.ano * 12 + l.mes)
+    if (l.tipo !== 'despesa' || ha < 1 || ha > 12) continue
     const k = `${l.categoria}|${l.subcategoria}`
     hist.set(k, [...(hist.get(k) ?? []), l.valor])
   }
@@ -250,67 +156,105 @@ export function despesasIncomuns(L: Lancamento[], ano: number, mes: number, rend
   }).sort((a, b) => b.valor - a.valor).slice(0, 6)
 }
 
-/** Texto factual do mês. */
-export function descricaoMensal(L: Lancamento[], ano: number, mes: number): string[] {
-  const r = resumoMes(L, ano, mes)
-  if (!r.temDados) return [`Não há lançamentos registrados em ${nomeMes(mes)} de ${ano}.`]
-  const prev = mesAnterior(ano, mes)
-  const rp = resumoMes(L, prev.ano, prev.mes)
-  const { media, meses } = mediaAnteriores(L, ano, mes)
-  const cats = gastosPorCategoria(L, ano, mes, 'categoria')
-  const subs = gastosPorCategoria(L, ano, mes, 'subcategoria')
-  const p: string[] = []
+// ---------------------------------------------------------------- mês em andamento: comparação justa e previsão
+const mediana = (a: number[]): number => { if (!a.length) return 0; const s = [...a].sort((x, y) => x - y), n = s.length >> 1; return s.length % 2 ? s[n] : (s[n - 1] + s[n]) / 2 }
+const diaDe = (l: Lancamento): number => (l.diaConhecido && Number(l.data.slice(0, 4)) === l.ano && Number(l.data.slice(5, 7)) === l.mes ? Number(l.data.slice(8, 10)) : 1)
+const mesesAntes = (ano: number, mes: number, n: number) => { const out: { ano: number; mes: number }[] = []; let c = mesAnterior(ano, mes); for (let i = 0; i < n; i++) { out.push(c); c = mesAnterior(c.ano, c.mes) } return out }
 
-  // 1. visão geral
-  let s = `Em ${nomeMes(mes)} de ${ano}, a renda líquida foi de ${fmtBRL(r.renda)} e os gastos somaram ${fmtBRL(r.gastos)}`
-  s += r.renda > 0 ? ` (${fmtPct(r.pctComprometido)} da renda).` : '.'
-  if (r.aportes > 0) s += ` Foram aportados ${fmtBRL(r.aportes)} em investimentos (${fmtPct(r.pctInvestido)} da renda).`
-  if (r.resgates > 0) s += ` Houve resgate de ${fmtBRL(r.resgates)}.`
-  s += ` O saldo do mês ficou ${r.saldo >= 0 ? 'positivo' : 'negativo'} em ${fmtBRL(r.saldo)}.`
-  p.push(s)
+/**
+ * Até que dia comparar. No mês corrente, o último dia com lançamento (quem anota até o dia 18 deve ser comparado
+ * com o dia 18 do mês passado, não com o mês inteiro). Mês encerrado: null, vale o mês todo.
+ */
+export function diaDeCorte(L: Lancamento[], ano: number, mes: number, hoje = new Date()): number | null {
+  if (ano !== hoje.getFullYear() || mes !== hoje.getMonth() + 1) return null
+  const dias = doMes(L, ano, mes).map(diaDe).filter((d) => d <= hoje.getDate())
+  return dias.length ? Math.max(...dias) : hoje.getDate()
+}
 
-  // 2. composição
-  if (cats.length) {
-    const top = cats.slice(0, 3).map((c) => `${c.nome} (${fmtBRL(c.valor)}, ${fmtPct(r.gastos ? c.valor / r.gastos : 0)})`)
-    let t = `As categorias de maior peso foram ${top.join(', ')}.`
-    const g = r.porGrupo
-    const fixas = g.Fixas ?? 0, variaveis = (g.Variáveis ?? 0) + (g.Extras ?? 0) + (g.Adicionais ?? 0)
-    if (fixas || variaveis) t += ` Despesas fixas representaram ${fmtPct(r.gastos ? fixas / r.gastos : 0)} do total e as variáveis (incluindo extras e adicionais) ${fmtPct(r.gastos ? variaveis / r.gastos : 0)}.`
-    if (subs[0]) t += ` O item individual mais relevante foi ${subs[0].nome}, com ${fmtBRL(subs[0].valor)}.`
-    p.push(t)
+export interface LinhaComparada { nome: string; atual: number; anterior: number; delta: number }
+/** Gastos por categoria até o dia de corte, neste mês e no anterior. `categoria` abre as subcategorias dela. */
+export function compararGastos(L: Lancamento[], ano: number, mes: number, corte: number | null, categoria?: string): { linhas: LinhaComparada[]; atual: number; anterior: number } {
+  const soma = (a: number, m: number) => {
+    const r = new Map<string, number>()
+    for (const l of doMes(L, a, m)) {
+      if (l.tipo !== 'despesa' || (corte != null && diaDe(l) > corte) || (categoria != null && (l.categoria ?? 'Sem categoria') !== categoria)) continue
+      const nome = nomeNivel(l, categoria != null ? 'subcategoria' : 'categoria', categoria != null)
+      r.set(nome, (r.get(nome) ?? 0) + l.valor)
+    }
+    return r
   }
+  const p = mesAnterior(ano, mes), a = soma(ano, mes), b = soma(p.ano, p.mes)
+  const linhas = [...new Set([...a.keys(), ...b.keys()])].map((nome) => { const x = r2(a.get(nome) ?? 0), y = r2(b.get(nome) ?? 0); return { nome, atual: x, anterior: y, delta: r2(x - y) } })
+    .sort((x, y) => y.atual - x.atual || y.anterior - x.anterior)
+  const total = (m: Map<string, number>) => r2([...m.values()].reduce((s, v) => s + v, 0))
+  return { linhas, atual: total(a), anterior: total(b) }
+}
 
-  // 3. comparação com mês anterior
-  if (rp.temDados) {
-    const dg = r.gastos - rp.gastos
-    let t = `Em relação a ${nomeMes(prev.mes)}${prev.ano !== ano ? ` de ${prev.ano}` : ''}, os gastos ${dg >= 0 ? 'aumentaram' : 'diminuíram'} ${fmtBRL(Math.abs(dg))}`
-    t += rp.gastos > 0 ? ` (${fmtPctDelta(dg / rp.gastos)})` : ''
-    const dr = r.renda - rp.renda
-    t += ` e a renda líquida ${Math.abs(dr) < 1 ? 'se manteve' : dr > 0 ? `subiu ${fmtBRL(dr)}` : `caiu ${fmtBRL(-dr)}`}.`
-    const vars = variacaoCategorias(L, ano, mes, 'subcategoria').filter((v) => Math.abs(v.delta) >= 100)
-    const sobe = vars.filter((v) => v.delta > 0).slice(0, 3), desce = vars.filter((v) => v.delta < 0).slice(-3).reverse()
-    if (sobe.length) t += ` Maiores aumentos: ${sobe.map((v) => `${v.nome} (+${fmtBRL(v.delta)})`).join(', ')}.`
-    if (desce.length) t += ` Maiores reduções: ${desce.map((v) => `${v.nome} (${fmtBRL(v.delta)})`).join(', ')}.`
-    p.push(t)
-  } else {
-    p.push('Não há dados do mês anterior para comparação.')
+export interface ContaMensal { categoria: string; subcategoria: string | null; descricao: string; valor: number; dia: number; grupo: Grupo | null }
+/**
+ * Contas que se repetem todo mês: a subcategoria aparece em cada um dos 6 meses anteriores, em um ou dois
+ * lançamentos, com valor parecido. Supermercado e gasolina também aparecem sempre, mas não são contas.
+ */
+export function contasMensais(L: Lancamento[], ano: number, mes: number): ContaMensal[] {
+  const janela = mesesAntes(ano, mes, 6).map((m) => doMes(L, m.ano, m.mes).filter((l) => l.tipo === 'despesa' && l.valor > 0 && !l.parcelamentoId))
+  if (janela.some((M) => !M.length)) return []
+  const porMes = janela.map((M) => { const r = new Map<string, Lancamento[]>(); for (const l of M) { if (!l.subcategoria) continue; const k = `${l.categoria}|${l.subcategoria}`; r.set(k, [...(r.get(k) ?? []), l]) } return r })
+  const out: ContaMensal[] = []
+  for (const k of porMes[0].keys()) {
+    const ls = porMes.map((r) => r.get(k))
+    if (ls.some((x) => !x || x.length > 2)) continue
+    const valores = ls.map((x) => x!.reduce((s, l) => s + l.valor, 0))
+    const media = valores.reduce((s, v) => s + v, 0) / valores.length
+    if ((Math.max(...valores) - Math.min(...valores)) / media > 0.6) continue
+    const ult = ls[0]![0]
+    // o valor esperado é o dos 3 meses mais recentes: acompanha reajustes sem seguir um mês atípico
+    out.push({ categoria: ult.categoria ?? 'Sem categoria', subcategoria: ult.subcategoria, descricao: ult.descricao, valor: r2(mediana(valores.slice(0, 3))), dia: Math.round(mediana(ls.map((x) => diaDe(x![0])))), grupo: ult.grupo })
   }
+  return out.sort((a, b) => b.valor - a.valor)
+}
 
-  // 4. comparação com média
-  if (media && meses >= 2) {
-    const dg = r.gastos - media.gastos
-    p.push(`Comparado à média dos ${meses} meses anteriores com dados (${fmtBRL(media.gastos)} em gastos e ${fmtBRL(media.renda)} de renda), os gastos deste mês ficaram ${fmtBRL(Math.abs(dg))} ${dg >= 0 ? 'acima' : 'abaixo'}${media.gastos > 0 ? ` (${fmtPctDelta(dg / media.gastos)})` : ''}.`)
-  }
+export interface Previsao {
+  /** contas de todo mês ainda não lançadas (as detectadas e as recorrências cadastradas) */
+  faltam: { nome: string; valor: number; recorrencia: Recorrencia | null; conta: ContaMensal | null }[]
+  totalFaltam: number
+  /** receitas e descontos recorrentes ainda não gerados */
+  rendaAGerar: number
+  /** gasto do dia a dia do corte ao fim do mês: mediana dos 6 meses anteriores, sem as contas de todo mês */
+  restante: number
+  gastosPrevistos: number
+  saldoPrevisto: number
+}
+/** Como o mês corrente deve terminar. */
+export function preverMes(L: Lancamento[], recorrencias: Recorrencia[], ano: number, mes: number, corte: number): Previsao {
+  const M = doMes(L, ano, mes), r = resumoMes(L, ano, mes)
+  const comp = `${ano}-${String(mes).padStart(2, '0')}`
+  const tem = (categoria: string | null, subcategoria: string | null) => M.some((l) => l.tipo === 'despesa' && l.categoria === categoria && l.subcategoria === subcategoria)
+  const pendentes = recorrencias.filter((x) => x.ativo && x.inicio <= comp && (!x.fim || x.fim >= comp) && !M.some((l) => l.recorrenciaId === x.id))
+  const recDespesa = pendentes.filter((x) => x.tipo === 'despesa' && !tem(x.categoria, x.subcategoria))
+  const contas = contasMensais(L, ano, mes)
+  const detectadas = contas.filter((c) => !tem(c.categoria, c.subcategoria) && !recDespesa.some((x) => x.categoria === c.categoria && x.subcategoria === c.subcategoria))
+  const faltam: Previsao['faltam'] = [...recDespesa.map((x) => ({ nome: x.descricao, valor: x.valor, recorrencia: x, conta: null })), ...detectadas.map((c) => ({ nome: c.subcategoria ?? c.descricao, valor: c.valor, recorrencia: null, conta: c }))].sort((a, b) => b.valor - a.valor)
+  const ehConta = new Set(contas.map((c) => `${c.categoria}|${c.subcategoria}`))
+  const restos = mesesAntes(ano, mes, 6).map((m) => doMes(L, m.ano, m.mes)).filter((X) => X.length)
+    .map((X) => X.filter((l) => l.tipo === 'despesa' && diaDe(l) > corte && !ehConta.has(`${l.categoria}|${l.subcategoria}`)).reduce((s, l) => s + l.valor, 0))
+  const totalFaltam = r2(faltam.reduce((s, f) => s + f.valor, 0))
+  const restante = r2(Math.max(0, mediana(restos)))
+  const rendaAGerar = r2(pendentes.reduce((s, x) => s + (x.tipo === 'receita' ? x.valor : x.tipo === 'deducao' ? -x.valor : 0), 0))
+  const gastosPrevistos = r2(r.gastos + totalFaltam + restante)
+  return { faltam, totalFaltam, rendaAGerar, restante, gastosPrevistos, saldoPrevisto: r2(r.renda + rendaAGerar - gastosPrevistos - r.aportes + r.resgates) }
+}
 
-  // 5. incomuns e recorrentes
-  const inc = despesasIncomuns(L, ano, mes, r.renda)
-  if (inc.length) p.push(`Despesas fora do padrão habitual: ${inc.slice(0, 4).map((l) => `${l.descricao} (${fmtBRL(l.valor)}, ${l.subcategoria ?? l.categoria})`).join('; ')}.`)
-  const rec = gastosRecorrentes(L, ano, mes).slice(0, 6)
-  if (rec.length) p.push(`Gastos recorrentes nos últimos meses: ${rec.map((x) => `${x.nome.split(' › ')[1]} (média ${fmtBRL(x.media)})`).join(', ')}.`)
-
-  // 6. observações de qualidade
-  const semDia = doMes(L, ano, mes).filter((l) => l.tipo === 'despesa' && !l.diaConhecido).length
-  const total = doMes(L, ano, mes).filter((l) => l.tipo === 'despesa').length
-  if (total && semDia / total > 0.5) p.push(`Observação: ${semDia} de ${total} despesas deste mês não têm dia informado (lançadas no 1º dia). A evolução diária reflete apenas os lançamentos com data completa.`)
-  return p
+/** Gasto acumulado dia a dia deste mês (até o corte) e do anterior, para o gráfico. */
+export function acumuladoComparado(L: Lancamento[], ano: number, mes: number, corte: number | null, previsto: number | null): { dia: number; atual: number | null; anterior: number | null; previsao: number | null }[] {
+  const p = mesAnterior(ano, mes)
+  const serie = (a: number, m: number) => { const d = new Array(32).fill(0); for (const l of doMes(L, a, m)) if (l.tipo === 'despesa') d[diaDe(l)] += l.valor; for (let i = 1; i < 32; i++) d[i] += d[i - 1]; return d.map(r2) }
+  const A = serie(ano, mes), B = serie(p.ano, p.mes)
+  const nA = new Date(ano, mes, 0).getDate(), nB = new Date(p.ano, p.mes, 0).getDate(), temB = doMes(L, p.ano, p.mes).length > 0
+  return Array.from({ length: Math.max(nA, temB ? nB : 0) }, (_, i) => {
+    const dia = i + 1
+    return {
+      dia, atual: dia <= (corte ?? nA) ? A[dia] : null, anterior: temB && dia <= nB ? B[dia] : null,
+      previsao: corte != null && previsto != null && corte < nA && dia >= corte && dia <= nA ? r2(A[corte] + ((previsto - A[corte]) * (dia - corte)) / (nA - corte)) : null,
+    }
+  })
 }
