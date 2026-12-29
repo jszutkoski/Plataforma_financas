@@ -4,6 +4,7 @@ import { useStore } from '@pat/lib/store'
 import { api } from '@pat/lib/api'
 import { Card, Confirm, Modal, Valor, Vazio } from '@pat/components/ui'
 import { baixarCSV, baixarJSON } from '@pat/lib/csv'
+import { Copias } from '@app/Copias'
 import { fmtData, fmtMesAno } from '@pat/lib/format'
 import type { Alteracao, Backup } from '@pat-shared/types'
 
@@ -40,7 +41,9 @@ export function Dados() {
         </ul>
       </Card>
 
-      <Card title="Backup e restauração">
+      <Copias />
+
+      <Card title="Backup manual e restauração">
         <div className="flex flex-wrap gap-2">
           <button className="btn-primary" onClick={async () => { try { baixarJSON(`patrimonio-backup-${new Date().toISOString().slice(0, 10)}.json`, await api.backup()); } catch (e) { aviso((e as Error).message, 'erro') } }}>Baixar backup (JSON)</button>
           <button className="btn-ghost" onClick={async () => { try { const r = await api.backupArquivo(); aviso(`Cópia gravada em ${r.arquivo}`) } catch (e) { aviso((e as Error).message, 'erro') } }}>Copiar arquivo .db</button>

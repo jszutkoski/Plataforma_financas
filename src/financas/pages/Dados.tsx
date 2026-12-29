@@ -6,6 +6,7 @@ import { resumoMes } from '@fin/lib/analytics'
 import { fmtData } from '@fin/lib/format'
 import { lancamentosParaCSV, tabelaParaCSV, baixarArquivo } from '@fin/lib/csv'
 import { Card, Confirm } from '@fin/components/ui'
+import { Copias } from '@app/Copias'
 
 export function Dados() {
   const { lancamentos, info, recarregar, aviso } = useStore()
@@ -29,7 +30,8 @@ export function Dados() {
 
   return (
     <div className="space-y-4">
-      <div><h1 className="text-lg font-semibold">Dados e backup</h1><p className="text-xs text-muted">Tudo fica na sua máquina. Faça backups com regularidade — é a única cópia dos seus lançamentos.</p></div>
+      <div><h1 className="text-lg font-semibold">Dados e backup</h1><p className="text-xs text-muted">O app não envia nada para a internet.</p></div>
+      <Copias />
       <div className="grid md:grid-cols-2 gap-4">
         <Card title="Banco de dados" subtitle={info ? `${info.lancamentos} lançamentos · ${info.banco}` : ''}>
           <div className="flex flex-wrap gap-2">
@@ -38,7 +40,7 @@ export function Dados() {
             <button className="btn-ghost" onClick={() => baixarArquivo('lancamentos-completo.csv', lancamentosParaCSV(lancamentos))}>Exportar tudo (CSV)</button>
             <button className="btn-ghost" onClick={exportarResumo}>Relatório mensal (CSV)</button>
           </div>
-          <p className="text-xs text-muted mt-2">O backup JSON contém lançamentos, categorias, contas, recorrências e projetos — é o formato para levar os dados para outro computador. A cópia do .db fica em <code>data/backups/</code>.</p>
+          <p className="text-xs text-muted mt-2">O backup JSON contém lançamentos, categorias, contas, recorrências e projetos — é o formato para levar os dados para outro computador. A cópia do .db fica em <code>backups/</code>, na pasta dos dados.</p>
         </Card>
         <Card title="Restaurar backup">
           <div className="space-y-2 text-sm">

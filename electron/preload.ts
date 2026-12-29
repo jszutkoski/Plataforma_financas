@@ -11,6 +11,14 @@ contextBridge.exposeInMainWorld('appApi', {
   salvarArquivo: (nome: string, conteudo: string) => ipcRenderer.invoke('app:salvar-arquivo', nome, conteudo),
   abrirPasta: (alvo: string) => ipcRenderer.invoke('app:abrir-pasta', alvo),
   info: () => ipcRenderer.invoke('app:info'),
+  copias: {
+    estado: () => ipcRenderer.invoke('app:copias-estado'),
+    copiar: () => ipcRenderer.invoke('app:copias-copiar'),
+    configurar: (ativo: boolean) => ipcRenderer.invoke('app:copias-configurar', ativo),
+    escolherPasta: () => ipcRenderer.invoke('app:copias-pasta'),
+    abrir: () => ipcRenderer.invoke('app:copias-abrir'),
+    restaurar: (nome: string) => ipcRenderer.invoke('app:copias-restaurar', nome),
+  },
   atualizacao: {
     verificar: () => ipcRenderer.invoke('app:atualizacao-verificar'),
     instalar: () => ipcRenderer.invoke('app:atualizacao-instalar'),

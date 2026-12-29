@@ -5,6 +5,7 @@ import { useStore as usePat } from '@pat/lib/store'
 import { Toast as ToastFin } from '@fin/components/ui'
 import { Toast as ToastPat } from '@pat/components/ui'
 import { BuscaGlobal } from './BuscaGlobal'
+import { AvisoCopias } from './Copias'
 import { Atualizacao } from './Atualizacao'
 import { Protecao } from './Protecao'
 import { definirOculto } from '@fin/lib/format'
@@ -87,6 +88,7 @@ export function Shell() {
           </NavLink>
         ))}
         <div className="mt-auto pt-6 px-2 text-xs text-ink-2 space-y-3">
+          <AvisoCopias />
           <Atualizacao />
           <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={pat.oculto} onChange={(e) => pat.setOculto(e.target.checked)} /> Ocultar valores</label>
           <label className="block">Tema

@@ -7,6 +7,14 @@ export interface AppApi {
   salvarArquivo: (nome: string, conteudo: string) => Promise<{ ok: boolean; arquivo?: string; cancelado?: boolean }>
   abrirPasta: (alvo: string) => Promise<void>
   info: () => Promise<{ versao: string; pastaDados: string; electron: string; node: string }>
+  copias: {
+    estado: () => Promise<Resposta<EstadoCopias>>
+    copiar: () => Promise<Resposta<EstadoCopias>>
+    configurar: (ativo: boolean) => Promise<Resposta<EstadoCopias>>
+    escolherPasta: () => Promise<Resposta<EstadoCopias | null>>
+    abrir: () => Promise<string>
+    restaurar: (nome: string) => Promise<Resposta<{ guardado: string }>>
+  }
   atualizacao: {
     verificar: () => Promise<{ ok: boolean; dados?: Verificacao; erro?: string }>
     instalar: () => Promise<{ ok: boolean; dados?: { ok: true; versao: string }; erro?: string }>
@@ -15,6 +23,8 @@ export interface AppApi {
   }
 }
 
+type Resposta<T> = { ok: boolean; dados?: T; erro?: string }
+export interface EstadoCopias { ativo: boolean; pasta: string; escolhida: boolean; copias: { nome: string; bytes: number }[]; erro: string | null; atrasada: boolean }
 export interface Verificacao { atual: string; ultima: string; nova: boolean; notas: string; pagina: string; podeInstalar: boolean; motivo: string | null }
 
 declare global {
@@ -46,6 +56,14 @@ export const abrirPasta = (alvo: string) => api().abrirPasta(alvo)
 export const infoApp = () => api().info()
 
 const desembrulhar = <T,>(r: { ok: boolean; dados?: T; erro?: string }): T => { if (!r.ok) throw new Error(r.erro ?? 'Falha na operação.'); return r.dados as T }
+export const copias = {
+  estado: async () => desembrulhar(await api().copias.estado()),
+  copiar: async () => desembrulhar(await api().copias.copiar()),
+  configurar: async ({ ativo }: { ativo: boolean }) => desembrulhar(await api().copias.configurar(ativo)),
+  escolherPasta: async () => desembrulhar(await api().copias.escolherPasta()),
+  abrir: () => api().copias.abrir(),
+  restaurar: async (nome: string) => desembrulhar(await api().copias.restaurar(nome)),
+}
 export const atualizacao = {
   verificar: async () => desembrulhar(await api().atualizacao.verificar()),
   instalar: async () => desembrulhar(await api().atualizacao.instalar()),

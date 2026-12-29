@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import * as atualizacao from './atualizacao.ts'
+import * as copias from './copias.ts'
 
 const DEV_URL = process.env.VITE_DEV_SERVER_URL
 const RAIZ = path.join(__dirname, '..')
@@ -18,6 +19,8 @@ const pastaDados = (): string => {
   fs.mkdirSync(dir, { recursive: true })
   return dir
 }
+
+const caminhos = () => ({ userData: app.getPath('userData'), dados: pastaDados() })
 
 /**
  * Primeira execução: traz os bancos dos apps antigos (~/financas, ~/patrimonio), se existirem.
@@ -79,6 +82,16 @@ async function registrarCanais() {
   ipcMain.handle('app:atualizacao-verificar', () => resultado(() => atualizacao.verificar()))
   ipcMain.handle('app:atualizacao-instalar', (e) => resultado(() => atualizacao.instalar(e.sender)))
   ipcMain.handle('app:reiniciar', () => atualizacao.reiniciar())
+  ipcMain.handle('app:copias-estado', () => resultado(() => copias.estado(caminhos())))
+  ipcMain.handle('app:copias-copiar', () => resultado(() => copias.copiar(caminhos())))
+  ipcMain.handle('app:copias-configurar', (_e, ativo: boolean) => resultado(() => copias.configurar(caminhos(), { ativo: !!ativo })))
+  ipcMain.handle('app:copias-abrir', () => shell.openPath(copias.estado(caminhos()).pasta))
+  ipcMain.handle('app:copias-pasta', (e) => resultado(async () => {
+    // a pasta só muda pelo diálogo do sistema: a interface não envia caminhos
+    const { canceled, filePaths } = await dialog.showOpenDialog(BrowserWindow.fromWebContents(e.sender)!, { title: 'Pasta das cópias de segurança', properties: ['openDirectory', 'createDirectory'] })
+    return canceled || !filePaths[0] ? null : copias.configurar(caminhos(), { pasta: filePaths[0] })
+  }))
+  ipcMain.handle('app:copias-restaurar', (_e, nome: string) => resultado(() => { const r = copias.pedirRestauracao(caminhos(), String(nome)); setTimeout(() => atualizacao.reiniciar(), 300); return r }))
   ipcMain.handle('app:info', () => ({ versao: app.getVersion(), pastaDados: pastaDados(), electron: process.versions.electron, node: process.versions.node }))
 }
 
@@ -148,6 +161,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(async () => {
     const dir = pastaDados()
+    copias.aplicarRestauracao(caminhos())
     migrarBancosAntigos(dir)
     process.env.FINANCAS_DB ??= path.join(dir, 'financas.db')
     process.env.PATRIMONIO_DB ??= path.join(dir, 'patrimonio.db')
@@ -159,6 +173,9 @@ if (!app.requestSingleInstanceLock()) {
     await registrarCanais()
     criarJanela()
     pronto = true
+    // cópia semanal: depois de a janela aparecer, e de hora em hora para quem deixa o app aberto
+    setTimeout(() => copias.copiarSePreciso(caminhos()), 5_000)
+    setInterval(() => copias.copiarSePreciso(caminhos()), 3_600_000)
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) criarJanela() })
   }).catch((e) => {
     // sem isto o processo ficava vivo, sem janela, e os cliques seguintes no atalho não faziam nada

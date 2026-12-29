@@ -96,7 +96,7 @@ Não há dependências nativas para compilar: o SQLite é o módulo `node:sqlite
 2. Em **Finanças → Lançamentos → Novo lançamento**, registre entradas e saídas; ou use **Importar** para ler um extrato do banco ou a fatura do cartão em CSV/XLSX, relacionando as colunas do arquivo aos campos do sistema. Informe o **formato do arquivo**: no extrato, entradas viram receita e saídas, despesa; na fatura, estornos e créditos (valores negativos) abatem o gasto.
    Estorno ou reembolso digitado à mão é uma **despesa com valor negativo**, na mesma categoria da compra: reduz o gasto do mês sem contar como renda.
 3. Em **Patrimônio → Carteira e bens**, cadastre seus investimentos. Aplicações e resgates são lançados no Finanças; no fim do mês, em **Patrimônio → Fechar mês**, basta informar o saldo de cada investimento.
-4. Faça um backup em **Dados → Baixar backup (JSON)** de tempos em tempos.
+4. O app copia os dados sozinho uma vez por semana. Em **Dados → Cópia automática → Mudar pasta**, escolha uma pasta fora do computador, como a do Dropbox.
 
 Meses sem dados aparecem em branco: o programa não preenche valores que você não informou. A única estimativa é a previsão do mês corrente no painel do Finanças, sempre identificada como tal: renda − gasto até o último dia lançado − contas de todo mês que faltam − o gasto do dia a dia no resto do mês (mediana dos seis meses anteriores). No Patrimônio, um mês em que falta a posição dos investimentos fica sem patrimônio total, e um aporte informado que não bate com as movimentações registradas aparece em **Conferir**.
 
@@ -113,7 +113,9 @@ Ao marcar uma dívida como quitada ou uma conta como encerrada, informe a data: 
 
 Dentro dela: `financas.db`, `patrimonio.db` e `backups/`.
 
-**Backup.** Na tela **Dados** de cada seção:
+**Cópia automática.** Uma vez por semana, ao abrir, o app copia os dois bancos para uma pasta com a data, confere a integridade e só então a põe no lugar. Ficam as 8 cópias mais recentes e a primeira de cada mês por mais 12 meses. O destino é `backups/automatico/` até você escolher outro; numa pasta sincronizada (Dropbox, Nextcloud…), quem envia os arquivos é o programa de sincronização, e eles não são cifrados. **Voltar a uma cópia** troca os dois bancos e guarda antes o estado atual em `backups/`.
+
+**Backup manual.** Na tela **Dados** de cada seção:
 
 - *Baixar backup (JSON)* — formato completo, usado para levar os dados a outro computador (lá, use **Restaurar**);
 - *Copiar arquivo .db* — cópia do banco na pasta `backups/`;
