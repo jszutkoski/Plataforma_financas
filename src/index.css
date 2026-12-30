@@ -104,11 +104,12 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); 
 table.data.espacosa { font-size: .9375rem; }
 table.data.espacosa th { padding-left: 0; font-size: .8125rem; }
 table.data.espacosa td { padding: .65rem .5rem .65rem 0; }
-table.data.espacosa tr.item td { padding-top: .35rem; padding-bottom: .35rem; border-bottom-color: transparent; }
 table.data.espacosa tr:hover td { background: transparent; }
 table.data td.tnum { white-space: nowrap; }
 /* tabela larga: os botões da linha ficam visíveis à direita */
 table.fim-fixo td:last-child { position: sticky; right: 0; background: var(--surface); }
+/* atrás das janelas: escurece e desfoca, para a atenção ficar na janela */
+.fundo-janela { margin: 0; background: rgb(0 0 0 / .45); backdrop-filter: blur(6px); }
 /* botões da linha: aparecem ao passar o mouse ou navegar por teclado */
 table.data td.acoes > * { opacity: 0; transition: opacity .12s; }
 table.data tr:hover td.acoes > *, table.data tr:focus-within td.acoes > * { opacity: 1; }

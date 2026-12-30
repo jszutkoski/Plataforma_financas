@@ -48,7 +48,7 @@ export function Modal({ aberto, titulo, onFechar, children, largura = 'max-w-2xl
   }, [aberto, onFechar])
   if (!aberto) return null
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar() }}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center fundo-janela p-0 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar() }}>
       <div ref={ref} role="dialog" aria-modal="true" aria-label={titulo} className={`card w-full ${largura} max-h-[95vh] overflow-y-auto rounded-b-none sm:rounded-b-xl`}>
         <header className="flex items-center justify-between px-4 py-3 border-b sticky top-0 bg-surface z-10" style={{ borderColor: 'var(--border)' }}>
           <h2 className="font-semibold">{titulo}</h2>

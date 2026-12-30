@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Lancamento, LancamentoInput } from '@fin-shared/types'
 import { Link, useNavigate } from 'react-router'
 import { useStore as usePat } from '@pat/lib/store'
@@ -8,7 +8,7 @@ import { api } from '@fin/lib/api'
 import { acumuladoComparado, anosDisponiveis, compararGastos, despesasIncomuns, diaDeCorte, gastosPorCategoriaAno, lancamentosPorSubcategoria, mesAnterior, mesesComDados, preverMes, resumoAno, resumoMes, type Previsao } from '@fin/lib/analytics'
 import { fmtBRL, fmtPct, competencia, nomeMes, fmtData } from '@fin/lib/format'
 import { PeriodoSelector } from '@fin/components/PeriodoSelector'
-import { Card, Kpi, Vazio } from '@fin/components/ui'
+import { Card, Kpi, Modal, Vazio } from '@fin/components/ui'
 import { AcumuladoComparadoChart, CategoriasBarras, MesesChart, AcumuladoChart, AnosChart } from '@fin/components/charts/Charts'
 import { CORES } from '@fin/components/charts/common'
 import { LancamentoForm } from '@fin/components/LancamentoForm'
@@ -41,27 +41,22 @@ function Mensal() {
   const nav = useNavigate()
   const [cat, setCat] = useState<string | null>(null)
   const [editar, setEditar] = useState<Lancamento | null>(null)
-  const secaoCat = useRef<HTMLElement>(null)
   const [lancar, setLancar] = useState<Partial<LancamentoInput> | null>(null)
   const p = mesAnterior(ano, mes)
   const r = useMemo(() => resumoMes(L, ano, mes), [L, ano, mes])
   const corte = useMemo(() => diaDeCorte(L, ano, mes), [L, ano, mes])
   const prev = useMemo(() => (corte != null ? preverMes(L, recorrencias, ano, mes, corte) : null), [L, recorrencias, ano, mes, corte])
   const comp = useMemo(() => compararGastos(L, ano, mes, corte), [L, ano, mes, corte])
-  const detalhe = useMemo(() => (cat ? compararGastos(L, ano, mes, corte, cat) : comp), [L, ano, mes, corte, cat, comp])
-  const itens = useMemo(() => (cat ? lancamentosPorSubcategoria(L, ano, mes, corte, cat) : null), [L, ano, mes, corte, cat])
   const pontos = useMemo(() => acumuladoComparado(L, ano, mes, corte, prev?.gastosPrevistos ?? null), [L, ano, mes, corte, prev])
   const incomuns = useMemo(() => despesasIncomuns(L, ano, mes, r.renda), [L, ano, mes, r.renda])
   useEffect(() => setCat(null), [ano, mes])
-  // clique numa categoria do fim da tabela: o título da lista não pode ficar acima da tela
-  useEffect(() => { const s = secaoCat.current; if (cat && s && s.getBoundingClientRect().top < 0) s.scrollIntoView() }, [cat])
 
   if (!r.temDados) return <Vazio>Nenhum lançamento em {competencia(ano, mes)}.</Vazio>
 
   const temAnterior = comp.anterior > 0
   const dif = comp.atual - comp.anterior
   const nomeAnt = nomeMes(p.mes).toLowerCase()
-  const maior = Math.max(...detalhe.linhas.map((l) => l.atual), 1)
+  const maior = Math.max(...comp.linhas.map((l) => l.atual), 1)
   const liquidoInvest = r.resgates - r.aportes
   const comp2 = `${ano}-${String(mes).padStart(2, '0')}`
   const lancarConta = async (f: Previsao['faltam'][number]) => {
@@ -111,34 +106,27 @@ function Mensal() {
         </div>
       </div>
 
-      <section ref={secaoCat} className="scroll-mt-6">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-1">
-          <h2 className="titulo">{cat ?? 'Para onde foi'}</h2>
-          {cat && <div className="flex gap-4"><Link className="btn-link" to={`/financas/tendencias?${new URLSearchParams({ cat })}`}>Ver tendência</Link><button className="btn-link" onClick={() => setCat(null)}>Todas as categorias</button></div>}
-        </div>
+      <section>
+        <h2 className="titulo mb-1">Para onde foi</h2>
         <table className="data espacosa">
-          <thead><tr><th className="w-56">{cat ? 'Lançamento' : 'Categoria'}</th><th /><th className="text-right">{corte != null ? `Até o dia ${corte}` : nomeMes(mes)}</th>{temAnterior && <><th className="text-right">{nomeMes(p.mes)}{corte != null && ', mesmo dia'}</th><th className="text-right">Diferença</th></>}</tr></thead>
+          <thead><tr><th className="w-56">Categoria</th><th /><th className="text-right">{corte != null ? `Até o dia ${corte}` : nomeMes(mes)}</th>{temAnterior && <><th className="text-right">{nomeMes(p.mes)}{corte != null && ', mesmo dia'}</th><th className="text-right">Diferença</th></>}</tr></thead>
           <tbody>
-            {detalhe.linhas.map((l) => (
-              <Fragment key={l.nome}>
-              <tr className={cat ? 'font-semibold' : 'cursor-pointer'} onClick={cat ? undefined : () => setCat(l.nome)}>
-                <td>{cat ? l.nome : <button className="text-left hover:underline" onClick={() => setCat(l.nome)}>{l.nome}</button>}</td>
+            {comp.linhas.map((l) => (
+              <tr key={l.nome} className="cursor-pointer" onClick={() => setCat(l.nome)}>
+                <td><button className="text-left hover:underline" aria-haspopup="dialog">{l.nome}</button></td>
                 <td className="w-[36%] !pr-6"><div aria-hidden style={{ height: 11, width: `${Math.max(0, (l.atual / maior) * 100)}%`, background: 'var(--gastos)', borderRadius: '0 4px 4px 0' }} /></td>
                 <td className="text-right tnum">{fmtBRL(l.atual)}</td>
                 {temAnterior && <><td className="text-right tnum text-ink-2">{fmtBRL(l.anterior)}</td><td className={`text-right tnum ${Math.abs(l.delta) >= Math.max(100, comp.anterior * 0.02) ? 'font-semibold' : 'text-ink-2'}`}>{Math.abs(l.delta) < 0.01 ? 'igual' : `${l.delta > 0 ? '+' : '−'}${fmtBRL(Math.abs(l.delta))}`}</td></>}
-              </tr>
-              {itens?.get(l.nome)?.map((x) => (
-                <tr key={x.id} className="cursor-pointer item" onClick={() => setEditar(x)}>
-                  <td colSpan={2} className="!pl-6"><span className="inline-block w-14 text-muted tnum">{x.diaConhecido ? fmtData(x.data).slice(0, 5) : ''}</span><button className="text-left hover:underline">{x.descricao}</button>{x.parcela && x.totalParcelas ? <span className="text-muted"> · {x.parcela}/{x.totalParcelas}</span> : null}{x.observacoes && <span className="text-sm text-muted"> · {x.observacoes}</span>}</td>
-                  <td className="text-right tnum text-ink-2">{fmtBRL(x.valor)}</td>{temAnterior && <td colSpan={2} />}
-                </tr>))}
-              </Fragment>))}
-            <tr className="font-semibold"><td>Total</td><td /><td className="text-right tnum">{fmtBRL(detalhe.atual)}</td>{temAnterior && <><td className="text-right tnum">{fmtBRL(detalhe.anterior)}</td><td className="text-right tnum">{`${detalhe.atual >= detalhe.anterior ? '+' : '−'}${fmtBRL(Math.abs(detalhe.atual - detalhe.anterior))}`}</td></>}</tr>
+              </tr>))}
+            <tr className="font-semibold"><td>Total</td><td /><td className="text-right tnum">{fmtBRL(comp.atual)}</td>{temAnterior && <><td className="text-right tnum">{fmtBRL(comp.anterior)}</td><td className="text-right tnum">{`${dif >= 0 ? '+' : '−'}${fmtBRL(Math.abs(dif))}`}</td></>}</tr>
           </tbody>
         </table>
-        {cat && !itens?.size && <p className="text-sm text-muted mt-2">Nenhum lançamento em {nomeMes(mes).toLowerCase()}.</p>}
-        {!cat && <p className="text-sm text-muted mt-2">Fixas {fmtBRL(r.porGrupo.Fixas)} · variáveis {fmtBRL(r.gastos - (r.porGrupo.Fixas ?? 0))}</p>}
+        <p className="text-sm text-muted mt-2">Fixas {fmtBRL(r.porGrupo.Fixas)} · variáveis {fmtBRL(r.gastos - (r.porGrupo.Fixas ?? 0))}</p>
       </section>
+      {/* com a edição aberta por cima, Esc fecha só ela */}
+      <Modal aberto={!!cat} titulo={cat ?? ''} onFechar={() => { if (!editar) setCat(null) }}>
+        {cat && <DetalheCategoria categoria={cat} ano={ano} mes={mes} corte={corte} compara={temAnterior} onEditar={setEditar} />}
+      </Modal>
       <LancamentoForm aberto={!!lancar} onFechar={() => setLancar(null)} base={lancar} />
       <LancamentoForm aberto={!!editar} onFechar={() => setEditar(null)} editar={editar} />
     </div>
@@ -146,6 +134,42 @@ function Mensal() {
 }
 
 const diaNoMes = (comp: string, dia: number) => `${comp}-${String(Math.min(dia || 1, new Date(Number(comp.slice(0, 4)), Number(comp.slice(5, 7)), 0).getDate())).padStart(2, '0')}`
+
+const variacao = (delta: number, mesAnt: string) => (Math.abs(delta) < 0.01 ? `igual a ${mesAnt}` : `${fmtBRL(Math.abs(delta))} a ${delta > 0 ? 'mais' : 'menos'} que em ${mesAnt}`)
+
+/** Conteúdo da janela de uma categoria: os lançamentos, agrupados por subcategoria. */
+function DetalheCategoria({ categoria, ano, mes, corte, compara, onEditar }: { categoria: string; ano: number; mes: number; corte: number | null; compara: boolean; onEditar: (l: Lancamento) => void }) {
+  const { lancamentos: L } = useStore()
+  const d = useMemo(() => compararGastos(L, ano, mes, corte, categoria), [L, ano, mes, corte, categoria])
+  const itens = useMemo(() => lancamentosPorSubcategoria(L, ano, mes, corte, categoria), [L, ano, mes, corte, categoria])
+  const ant = nomeMes(mesAnterior(ano, mes).mes).toLowerCase()
+  const semGasto = d.linhas.filter((l) => !itens.has(l.nome))
+  return (
+    <div className="px-2 pb-2">
+      <div className="text-3xl font-semibold tracking-tight tnum">{fmtBRL(d.atual)}</div>
+      <p className="text-ink-2 mt-1">{nomeMes(mes)}{corte != null && ` até o dia ${corte}`}{compara && `, ${variacao(d.atual - d.anterior, ant)}${corte != null ? ' no mesmo dia' : ''}`}</p>
+      {d.linhas.filter((l) => itens.has(l.nome)).map((l) => (
+        <section key={l.nome} className="mt-7">
+          <div className="flex items-baseline justify-between gap-4 pb-1.5 border-b" style={{ borderColor: 'var(--border)' }}>
+            <h3 className="font-semibold">{l.nome}{compara && <span className="ml-2 text-sm font-normal text-muted">{variacao(l.delta, ant)}</span>}</h3>
+            <span className="font-semibold tnum whitespace-nowrap">{fmtBRL(l.atual)}</span>
+          </div>
+          <ul className="mt-1 -mx-2">
+            {itens.get(l.nome)!.map((x) => (
+              <li key={x.id}>
+                <button className="w-full flex items-baseline gap-4 rounded-lg px-2 py-1.5 text-left text-[15px] hover:bg-surface-2" title="Editar" onClick={() => onEditar(x)}>
+                  <span className="w-11 shrink-0 text-sm text-muted tnum">{x.diaConhecido ? fmtData(x.data).slice(0, 5) : ''}</span>
+                  <span className="flex-1 min-w-0">{x.descricao}{x.parcela && x.totalParcelas ? <span className="text-muted"> {x.parcela}/{x.totalParcelas}</span> : null}{x.observacoes && <span className="block text-sm text-muted">{x.observacoes}</span>}</span>
+                  <span className="tnum whitespace-nowrap">{fmtBRL(x.valor)}</span>
+                </button>
+              </li>))}
+          </ul>
+        </section>))}
+      {semGasto.length > 0 && <p className="mt-7 text-sm text-muted">Sem gasto em {nomeMes(mes).toLowerCase()}: {semGasto.map((l) => `${l.nome} (${ant}: ${fmtBRL(l.anterior)})`).join(', ')}.</p>}
+      <p className="mt-6"><Link className="btn-link" to={`/financas/tendencias?${new URLSearchParams({ cat: categoria })}`}>Ver tendência</Link></p>
+    </div>
+  )
+}
 
 function Parcela({ nome, v, nota, acao }: { nome: string; v: number; nota?: string; acao?: ReactNode }) {
   return <tr><td className="py-0.5 pr-6 text-ink-2">{nome}{nota && <span className="text-muted"> ({nota})</span>}{acao}</td><td className="py-0.5 text-right whitespace-nowrap">{v < 0 ? '−' : ''}{fmtBRL(Math.abs(v))}</td></tr>

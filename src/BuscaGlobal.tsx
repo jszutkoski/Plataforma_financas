@@ -35,7 +35,7 @@ export function BuscaGlobal({ aberta, onFechar, telas }: { aberta: boolean; onFe
   if (!aberta) return null
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-[12vh]" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar() }}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center fundo-janela p-4 pt-[12vh]" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar() }}>
       <div role="dialog" aria-modal="true" aria-label="Buscar" className="card w-full max-w-2xl overflow-hidden flex flex-col max-h-[70vh]">
         <div className="flex items-center gap-2 px-4 border-b" style={{ borderColor: 'var(--border)' }}>
           <span aria-hidden className="text-muted">⌕</span>

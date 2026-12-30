@@ -1,7 +1,7 @@
 {
   "name": "financas-desktop",
   "productName": "Finanças",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "private": true,
   "description": "Finanças pessoais e patrimônio — aplicativo local",
   "type": "module",
