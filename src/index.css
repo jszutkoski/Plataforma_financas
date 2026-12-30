@@ -104,6 +104,7 @@ body { background: var(--bg); color: var(--ink); font-family: var(--font-sans); 
 table.data.espacosa { font-size: .9375rem; }
 table.data.espacosa th { padding-left: 0; font-size: .8125rem; }
 table.data.espacosa td { padding: .65rem .5rem .65rem 0; }
+table.data.espacosa tr.item td { padding-top: .35rem; padding-bottom: .35rem; border-bottom-color: transparent; }
 table.data.espacosa tr:hover td { background: transparent; }
 table.data td.tnum { white-space: nowrap; }
 /* tabela larga: os botões da linha ficam visíveis à direita */

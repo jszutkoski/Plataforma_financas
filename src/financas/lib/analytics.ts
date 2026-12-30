@@ -172,12 +172,23 @@ export function diaDeCorte(L: Lancamento[], ano: number, mes: number, hoje = new
 }
 
 export interface LinhaComparada { nome: string; atual: number; anterior: number; delta: number }
+/** Despesas do mês até o dia de corte; com `categoria`, só as dela. */
+const gastosAteCorte = (L: Lancamento[], ano: number, mes: number, corte: number | null, categoria?: string) =>
+  doMes(L, ano, mes).filter((l) => l.tipo === 'despesa' && (corte == null || diaDe(l) <= corte) && (categoria == null || (l.categoria ?? 'Sem categoria') === categoria))
+
+/** Os lançamentos por trás de cada linha de `compararGastos(…, categoria)`, do mais recente ao mais antigo. */
+export function lancamentosPorSubcategoria(L: Lancamento[], ano: number, mes: number, corte: number | null, categoria: string): Map<string, Lancamento[]> {
+  const r = new Map<string, Lancamento[]>()
+  for (const l of gastosAteCorte(L, ano, mes, corte, categoria)) { const k = nomeNivel(l, 'subcategoria', true); r.set(k, [...(r.get(k) ?? []), l]) }
+  for (const ls of r.values()) ls.sort((a, b) => b.data.localeCompare(a.data) || b.valor - a.valor)
+  return r
+}
+
 /** Gastos por categoria até o dia de corte, neste mês e no anterior. `categoria` abre as subcategorias dela. */
 export function compararGastos(L: Lancamento[], ano: number, mes: number, corte: number | null, categoria?: string): { linhas: LinhaComparada[]; atual: number; anterior: number } {
   const soma = (a: number, m: number) => {
     const r = new Map<string, number>()
-    for (const l of doMes(L, a, m)) {
-      if (l.tipo !== 'despesa' || (corte != null && diaDe(l) > corte) || (categoria != null && (l.categoria ?? 'Sem categoria') !== categoria)) continue
+    for (const l of gastosAteCorte(L, a, m, corte, categoria)) {
       const nome = nomeNivel(l, categoria != null ? 'subcategoria' : 'categoria', categoria != null)
       r.set(nome, (r.get(nome) ?? 0) + l.valor)
     }

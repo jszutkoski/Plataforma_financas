@@ -91,3 +91,14 @@ test('fora do habitual usa os últimos 12 meses, não preços antigos', async ()
   const cara = D(2026, 12, 13, { categoria: 'Alimentação', subcategoria: 'Mercado', valor: 700 })
   assert.deepEqual(despesasIncomuns([...antigos, ...tudo, cara], 2026, 12, 5000).map((l) => l.valor), [700])
 })
+
+test('lançamentos da categoria: batem com o total de cada subcategoria e param no dia de corte', async () => {
+  const { compararGastos, lancamentosPorSubcategoria } = await import('./analytics.ts')
+  const extra = [D(2026, 12, 9, { categoria: 'Alimentação', subcategoria: 'Mercado', valor: 45.5 }), D(2026, 12, 9, { categoria: 'Alimentação', valor: 12 }), D(2026, 12, 25, { categoria: 'Alimentação', subcategoria: 'Mercado', valor: 999 })]
+  const L2 = [...tudo, ...extra]
+  for (const corte of [18, null]) {
+    const itens = lancamentosPorSubcategoria(L2, 2026, 12, corte, 'Alimentação')
+    for (const l of compararGastos(L2, 2026, 12, corte, 'Alimentação').linhas) assert.equal((itens.get(l.nome) ?? []).reduce((s, x) => s + x.valor, 0), l.atual, l.nome)
+  }
+  assert.deepEqual(lancamentosPorSubcategoria(L2, 2026, 12, 18, 'Alimentação').get('Mercado')!.map((l) => l.valor), [45.5, 180])
+})
