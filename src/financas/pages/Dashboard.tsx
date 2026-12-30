@@ -5,7 +5,7 @@ import { useStore as usePat } from '@pat/lib/store'
 import { useStore } from '@fin/lib/store'
 import { usePeriodo } from '@fin/lib/periodo'
 import { api } from '@fin/lib/api'
-import { acumuladoComparado, anosDisponiveis, compararGastos, despesasIncomuns, diaDeCorte, gastosPorCategoriaAno, lancamentosPorSubcategoria, mesAnterior, mesesComDados, preverMes, resumoAno, resumoMes, type Previsao } from '@fin/lib/analytics'
+import { acumuladoComparado, anosDisponiveis, compararGastos, despesasIncomuns, diaDeCorte, gastosPorCategoriaAno, lancamentosPorSubcategoria, mesAnterior, preverMes, resultadosDoAno, resumoAno, resumoMes, type Previsao } from '@fin/lib/analytics'
 import { fmtBRL, fmtPct, competencia, nomeMes, fmtData } from '@fin/lib/format'
 import { PeriodoSelector } from '@fin/components/PeriodoSelector'
 import { Card, Kpi, Modal, Vazio } from '@fin/components/ui'
@@ -17,7 +17,7 @@ export function Dashboard() {
   const { lancamentos } = useStore()
   const p = usePeriodo()
   const anos = useMemo(() => anosDisponiveis(lancamentos), [lancamentos])
-  const meses = useMemo(() => mesesComDados(lancamentos, p.ano), [lancamentos, p.ano])
+  const resultados = useMemo(() => resultadosDoAno(lancamentos, p.ano), [lancamentos, p.ano])
   const [novo, setNovo] = useState(false)
   return (
     <div className="space-y-4">
@@ -25,7 +25,7 @@ export function Dashboard() {
         <h1 className="text-xl font-semibold">{p.modo === 'mensal' ? competencia(p.ano, p.mes) : `Ano de ${p.ano}`}</h1>
         <button className="btn-primary" onClick={() => setNovo(true)}>Novo lançamento</button>
       </div>
-      <PeriodoSelector anos={anos} ano={p.ano} mes={p.modo === 'mensal' ? p.mes : null} mesesComDados={meses} onAno={p.setAno} onMes={(m) => m && p.setMes(m)} modo={p.modo} onModo={p.setModo} />
+      <PeriodoSelector anos={anos} ano={p.ano} mes={p.modo === 'mensal' ? p.mes : null} resultados={resultados} onAno={p.setAno} onMes={(m) => m && p.setMes(m)} modo={p.modo} onModo={p.setModo} />
       {p.modo === 'mensal' ? <Mensal /> : <Anual />}
       <LancamentoForm aberto={novo} onFechar={() => setNovo(false)} base={{ data: `${p.ano}-${String(p.mes).padStart(2, '0')}-01` }} />
     </div>

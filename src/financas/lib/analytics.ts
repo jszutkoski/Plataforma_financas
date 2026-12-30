@@ -50,6 +50,19 @@ export function resumoMes(L: Lancamento[], ano: number, mes: number): ResumoMes 
   }
 }
 
+export interface ResultadoMes { mes: number; temDados: boolean; renda: number; gastos: number; resultado: number; /** resgates − aplicações: fica fora do resultado */ investimentos: number; andamento: boolean }
+/**
+ * Como cada mês do ano terminou: renda menos gastos. Aplicar não é gastar e resgatar não é ganhar, então os
+ * investimentos ficam de fora: tirar da reserva não deixa um mês no azul.
+ */
+export function resultadosDoAno(L: Lancamento[], ano: number, hoje = new Date()): ResultadoMes[] {
+  const atual = hoje.getFullYear() * 12 + hoje.getMonth() + 1
+  return Array.from({ length: 12 }, (_, i) => {
+    const r = resumoMes(L, ano, i + 1)
+    return { mes: i + 1, temDados: r.temDados, renda: r.renda, gastos: r.gastos, resultado: r2(r.renda - r.gastos), investimentos: r2(r.resgates - r.aportes), andamento: ano * 12 + i + 1 >= atual }
+  })
+}
+
 export function anosDisponiveis(L: Lancamento[]): number[] {
   return [...new Set(noFluxo(L).map((l) => l.ano))].sort()
 }

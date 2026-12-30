@@ -102,3 +102,15 @@ test('lançamentos da categoria: batem com o total de cada subcategoria e param 
   }
   assert.deepEqual(lancamentosPorSubcategoria(L2, 2026, 12, 18, 'Alimentação').get('Mercado')!.map((l) => l.valor), [45.5, 180])
 })
+
+test('resultado do mês é renda menos gastos: aplicar não deixa no vermelho e resgatar não deixa no azul', async () => {
+  const { resultadosDoAno } = await import('./analytics.ts')
+  const mes = (m: number, renda: number, gasto: number, extra: Partial<Lancamento>[] = []) => [
+    D(2026, m, 1, { tipo: 'receita', valor: renda, grupo: 'Receita' }), D(2026, m, 2, { valor: gasto }), ...extra.map((e) => D(2026, m, 3, e))]
+  const r = resultadosDoAno([
+    ...mes(10, 5000, 4000, [{ tipo: 'investimento', valor: 2600, grupo: null }, { tipo: 'deducao', valor: 500, grupo: null }]),
+    ...mes(11, 5000, 5800, [{ tipo: 'resgate', valor: 2000, grupo: null }]),
+    ...mes(12, 5000, 1000)], 2026, hoje)
+  assert.equal(r.length, 12)
+  assert.deepEqual(r.slice(8).map((x) => [x.temDados, x.resultado, x.investimentos, x.andamento]), [[false, 0, 0, false], [true, 500, -2600, false], [true, -800, 2000, false], [true, 4000, 0, true]])
+})

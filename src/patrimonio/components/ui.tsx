@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { fmtBRL, fmtPct2, fmtSinal } from '@pat/lib/format'
 import { useStore } from '@pat/lib/store'
 
@@ -54,7 +55,8 @@ export function Modal({ aberto, titulo, onFechar, children, largura = 'max-w-2xl
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = '' }
   }, [aberto, onFechar])
   if (!aberto) return null
-  return (
+  // direto no <body>: dentro do menu lateral, por exemplo, os gráficos da página ficariam por cima
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center fundo-janela p-0 sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onFechar() }}>
       <div ref={ref} role="dialog" aria-modal="true" aria-label={titulo} className={`card w-full ${largura} max-h-[95vh] overflow-y-auto rounded-b-none sm:rounded-b-xl`}>
         <header className="flex items-center justify-between px-4 py-3 border-b sticky top-0 bg-surface z-10" style={{ borderColor: 'var(--border)' }}>
@@ -63,7 +65,8 @@ export function Modal({ aberto, titulo, onFechar, children, largura = 'max-w-2xl
         </header>
         <div className="p-4">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

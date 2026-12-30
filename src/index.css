@@ -7,6 +7,7 @@
   --bg: #f4f4f1;
   --surface: #fcfcfb;
   --surface-2: #f0efec;
+  --selecao: #e4e3de;
   --border: rgba(11, 11, 11, 0.10);
   --ink: #0b0b0b;
   --ink-2: #52514e;
@@ -29,6 +30,7 @@
   --bg: #0f1113;
   --surface: #17191c;
   --surface-2: #23272d;
+  --selecao: #2f343b;
   --border: rgba(255, 255, 255, 0.10);
   --ink: #ffffff;
   --ink-2: #c3c2b7;
@@ -108,6 +110,9 @@ table.data.espacosa tr:hover td { background: transparent; }
 table.data td.tnum { white-space: nowrap; }
 /* tabela larga: os botões da linha ficam visíveis à direita */
 table.fim-fixo td:last-child { position: sticky; right: 0; background: var(--surface); }
+/* detalhe ao passar o mouse ou chegar pelo teclado */
+.dica { position: absolute; top: calc(100% + 6px); z-index: 20; min-width: 13rem; padding: .6rem .75rem; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 6px 20px rgb(0 0 0 / .22); color: var(--ink); font-weight: 400; line-height: 1.55; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; pointer-events: none; visibility: hidden; opacity: 0; transition: opacity .12s .15s, visibility 0s .15s; }
+.group:hover > .dica, .group:focus-visible > .dica { visibility: visible; opacity: 1; }
 /* atrás das janelas: escurece e desfoca, para a atenção ficar na janela */
 .fundo-janela { margin: 0; background: rgb(0 0 0 / .45); backdrop-filter: blur(6px); }
 /* botões da linha: aparecem ao passar o mouse ou navegar por teclado */
